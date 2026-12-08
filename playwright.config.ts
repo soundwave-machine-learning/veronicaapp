@@ -18,6 +18,8 @@ const server = (port: number, name: string) => ({
     PORT: String(port),
     DATABASE_PATH: `.e2e-data/${name}-${run}.db`,
     NODE_ENV: 'production',
+    // Test servers stay on this computer only (production would listen on all interfaces).
+    LISTEN_HOST: '127.0.0.1',
     APP_PASSWORD: E2E_PASSWORD,
     TZ: process.env.TZ ?? 'UTC',
   },

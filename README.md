@@ -73,7 +73,7 @@ cp .env.example .env      # the defaults work for local use (no password needed 
 npm run dev               # open http://localhost:5173
 ```
 
-`npm run dev` starts the API on port 3000 and the web app with live reload on port 5173.
+`npm run dev` starts the API on port 3000 and the web app with live reload on port 5173. Both listen on this computer only (the API on `127.0.0.1`, the web app on `localhost`), so other devices on the same Wi-Fi cannot reach them. This does not depend on any firewall setting. (`LISTEN_HOST` can change the API's address; leave it unset unless you have a specific reason.)
 
 To try Veronica with made-up demo data, use a separate database file:
 
@@ -121,6 +121,7 @@ npm run test:e2e    # builds, then runs the browser tests against the real produ
 | `DATABASE_PATH` | **Yes** | `/var/data/veronica.db` | The SQLite file. **Must be on the persistent disk.** |
 | `TZ` | Strongly recommended | `America/Chicago` | The business's time zone ([IANA name](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones)), e.g. `America/Phoenix`, `America/Los_Angeles`, `America/Denver`, `America/Chicago`, `America/New_York` |
 | `PORT` | No | `3000` | Set automatically by Render and Docker |
+| `LISTEN_HOST` | No | *(unset)* | Leave unset. The address the server listens on: by default `127.0.0.1` (this computer only) in development and every network interface in production, which Render and Docker need. |
 | `SESSION_SECRET` | No | *(random)* | Optional. Signs login cookies. If unset, Veronica creates a random secret and keeps it in the database. |
 | `NODE_VERSION` | Render only | `22` | Tells Render which Node.js to use (already in `render.yaml`) |
 

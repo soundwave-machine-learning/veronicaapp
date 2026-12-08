@@ -10,7 +10,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:3000',
+      // The development API listens on 127.0.0.1 only (see server/network.ts).
+      '/api': 'http://127.0.0.1:3000',
     },
   },
 });

@@ -9,10 +9,12 @@ const { openDatabase, getSessionSecret } = await import('./db.js');
 const { createApp } = await import('./app.js');
 const { authConfigFromEnv } = await import('./auth.js');
 const { ensureSeriesThrough } = await import('./appointments.js');
+const { describeHost, listenHost } = await import('./network.js');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const isProduction = process.env.NODE_ENV === 'production';
 const port = Number(process.env.PORT) || 3000;
+const host = listenHost(process.env);
 
 /** Stop with a plain explanation instead of running in an unsafe way. */
 function refuseToStart(message: string): never {
@@ -51,9 +53,19 @@ if (!auth.password) {
 const staticDir = process.env.STATIC_DIR || path.resolve(here, '../../client');
 const app = createApp({ db, auth, staticDir: isProduction || process.env.STATIC_DIR ? staticDir : undefined });
 
-const server = app.listen(port, () => {
-  console.log(`Veronica is running on port ${port}. Database: ${databasePath}`);
-});
+// Express 5 passes start-up errors (such as the port already being in use)
+// to this callback instead of throwing, so check for one before saying we are running.
+const onListening = (error?: Error) => {
+  if (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EADDRINUSE') {
+      refuseToStart(`port ${port} is already in use. Another copy of Veronica (or another program) may be running.`);
+    }
+    refuseToStart(`it could not listen on port ${port} (${error.message}).`);
+  }
+  console.log(`Veronica is running on port ${port} (${describeHost(host)}). Database: ${databasePath}`);
+};
+const server = host === undefined ? app.listen(port, onListening) : app.listen(port, host, onListening);
 
 // The host sends SIGTERM before a restart or redeploy: finish, close the database cleanly, exit.
 let stopping = false;
