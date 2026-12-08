@@ -13,11 +13,12 @@ import {
   listAppointments,
   listUnpaid,
   nextScheduledAfter,
-  setPaymentStatus,
   setStatus,
   stopRepeating,
   updateAppointment,
 } from './appointments.js';
+import { correctPaymentDate, listPaymentEvents, recordPayment } from './payments.js';
+import { financeCsv, financeReport, readRange } from './finance.js';
 import { serverToday } from './time.js';
 import { authConfigFromEnv, isAuthenticated, loginHandler, logoutHandler, requireAuth, type AuthConfig } from './auth.js';
 
@@ -133,7 +134,27 @@ export function createApp(options: AppOptions) {
     res.json(setStatus(db, idParam(req), req.body?.status, req.body?.allowConflict === true));
   });
   api.post('/appointments/:id/payment', (req, res) => {
-    res.json(setPaymentStatus(db, idParam(req), req.body?.paymentStatus));
+    res.json(recordPayment(db, idParam(req), req.body ?? {}));
+  });
+  api.post('/appointments/:id/payment-date', (req, res) => {
+    res.json(correctPaymentDate(db, idParam(req), req.body ?? {}));
+  });
+  api.get('/appointments/:id/payments', (req, res) => {
+    res.json(listPaymentEvents(db, idParam(req)));
+  });
+
+  // Money summaries (operational, not tax statements). Business dates; weeks run Sunday to Saturday.
+  api.get('/finance', (req, res) => {
+    res.json(financeReport(db, readRange(req.query.period, req.query.date)));
+  });
+  api.get('/finance/export.csv', (req, res) => {
+    const report = financeReport(db, readRange(req.query.period, req.query.date));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="veronica-money-${report.range.from}-to-${report.range.to}.csv"`,
+    );
+    res.send(financeCsv(report));
   });
   api.post('/appointments/:id/stop-repeating', (req, res) => {
     res.json(stopRepeating(db, idParam(req), req.body?.today));

@@ -6,7 +6,8 @@
  */
 import fs from 'node:fs';
 import { openDatabase } from '../server/db.js';
-import { createAppointment, setPaymentStatus, setStatus } from '../server/appointments.js';
+import { createAppointment, setStatus } from '../server/appointments.js';
+import { setPaymentStatus } from '../server/payments.js';
 import { createClient } from '../server/clients.js';
 import { addDays, todayISO } from '../shared/dates.js';
 

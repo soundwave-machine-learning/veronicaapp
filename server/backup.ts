@@ -6,7 +6,7 @@
  * - .db   (npm run backup / host disk snapshots): an exact SQLite copy.
  *
  * Restoring replaces all business data (settings, clients, repeating
- * cleanings, cleanings) in one transaction, so it either fully works or
+ * cleanings, cleanings, payment history) in one transaction, so it either fully works or
  * changes nothing. It runs safely while Veronica is running.
  */
 import Database from 'better-sqlite3';
@@ -14,7 +14,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DB } from './db.js';
 
-export const BACKUP_TABLES = ['settings', 'clients', 'series', 'appointments'] as const;
+export const BACKUP_TABLES = ['settings', 'clients', 'series', 'appointments', 'payment_events'] as const;
+/** Tables added after v1.0. Backups made before them simply have none (restored as empty). */
+const OPTIONAL_TABLES: readonly Table[] = ['payment_events'];
 type Table = (typeof BACKUP_TABLES)[number];
 type Row = Record<string, unknown>;
 
@@ -26,6 +28,8 @@ export interface BackupData {
   clients: Row[];
   series: Row[];
   appointments: Row[];
+  /** Payment history (v1.1). Missing in older backups. */
+  payment_events?: Row[];
 }
 
 export function exportData(db: DB): BackupData {
@@ -37,6 +41,7 @@ export function exportData(db: DB): BackupData {
     clients: db.prepare('SELECT * FROM clients ORDER BY id').all() as Row[],
     series: db.prepare('SELECT * FROM series ORDER BY id').all() as Row[],
     appointments: db.prepare('SELECT * FROM appointments ORDER BY id').all() as Row[],
+    payment_events: db.prepare('SELECT * FROM payment_events ORDER BY id').all() as Row[],
   };
 }
 
@@ -46,6 +51,7 @@ export function counts(data: Pick<BackupData, Table>): Record<Table, number> {
     clients: data.clients.length,
     series: data.series.length,
     appointments: data.appointments.length,
+    payment_events: data.payment_events?.length ?? 0,
   };
 }
 
@@ -79,8 +85,13 @@ export function readBackupFile(file: string): BackupData {
       clients: [],
       series: [],
       appointments: [],
+      payment_events: [],
     };
+    const present = new Set(
+      (source.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name),
+    );
     for (const table of BACKUP_TABLES) {
+      if (OPTIONAL_TABLES.includes(table) && !present.has(table)) continue;
       data[table] = source.prepare(`SELECT * FROM ${table}`).all() as Row[];
     }
     return validate(data);
@@ -95,6 +106,7 @@ function validate(value: unknown): BackupData {
   const data = value as Partial<BackupData>;
   if (!data || data.app !== 'veronica') throw new Error('That file is not a Veronica backup.');
   for (const table of BACKUP_TABLES) {
+    if (data[table] === undefined && OPTIONAL_TABLES.includes(table)) data[table] = [];
     if (!Array.isArray(data[table])) throw new Error(`The backup is missing its ${table}.`);
   }
   if (data.settings!.length !== 1) throw new Error('The backup has no business settings.');
@@ -109,15 +121,16 @@ export function restoreData(db: DB, data: BackupData): Record<Table, number> {
 
   db.transaction(() => {
     db.pragma('defer_foreign_keys = ON');
+    db.prepare('DELETE FROM payment_events').run();
     db.prepare('DELETE FROM appointments').run();
     db.prepare('DELETE FROM series').run();
     db.prepare('DELETE FROM clients').run();
     db.prepare('DELETE FROM settings').run();
-    db.prepare("DELETE FROM sqlite_sequence WHERE name IN ('clients', 'series', 'appointments')").run();
+    db.prepare("DELETE FROM sqlite_sequence WHERE name IN ('clients', 'series', 'appointments', 'payment_events')").run();
 
     for (const table of BACKUP_TABLES) {
       const known = columnsOf(table);
-      for (const row of data[table]) {
+      for (const row of data[table] ?? []) {
         // Only copy columns this version knows about (older/newer backups still load).
         const columns = Object.keys(row).filter((column) => known.has(column));
         const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`;

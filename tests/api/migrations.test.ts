@@ -125,7 +125,7 @@ describe('schema migrations', () => {
       appointments: table(old, 'appointments'),
     };
     const db = openDatabase(tempFile());
-    expect(restoreData(db, oldBackup)).toEqual({ settings: 1, clients: 2, series: 1, appointments: 4 });
+    expect(restoreData(db, oldBackup)).toEqual({ settings: 1, clients: 2, series: 1, appointments: 4, payment_events: 0 });
     expect(pick(table(db, 'appointments'), ['id', 'status', 'payment_status', 'price_cents'])).toEqual(
       pick(oldBackup.appointments, ['id', 'status', 'payment_status', 'price_cents']),
     );
@@ -146,6 +146,61 @@ describe('schema migrations', () => {
     expect(columnsOf(after, 'clients')).not.toContain('preferences');
     expect(table(after, 'appointments')).toEqual(before);
     after.close();
+  });
+
+  it('Sprint-03 upgrade (schema 3 to 4): legacy payments keep Paid, and their received date stays unknown', () => {
+    const file = tempFile();
+    const old = databaseAtVersion(3, file);
+    fillVersion2(old);
+    old.close();
+    const db = openDatabase(file);
+    expect(pick(table(db, 'appointments'), ['id', 'payment_status', 'paid_on', 'paid_at'])).toEqual([
+      { id: 1, payment_status: 'paid', paid_on: null, paid_at: null },
+      { id: 2, payment_status: 'unpaid', paid_on: null, paid_at: null },
+      { id: 3, payment_status: 'paid', paid_on: null, paid_at: null },
+      { id: 4, payment_status: 'paid', paid_on: null, paid_at: null },
+    ]);
+    // No history is invented for old payments.
+    expect(table(db, 'payment_events')).toEqual([]);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('a failed Sprint-03 upgrade rolls back: schema stays 3 and payments are unchanged', () => {
+    const file = tempFile();
+    const old = databaseAtVersion(3, file);
+    fillVersion2(old);
+    // A conflicting table makes migration 4 fail after its first statements ran.
+    old.exec('CREATE TABLE payment_events (id INTEGER PRIMARY KEY)');
+    const before = table(old, 'appointments');
+    old.close();
+    expect(() => openDatabase(file)).toThrow();
+    const after = new Database(file, { readonly: true });
+    expect(after.pragma('user_version', { simple: true })).toBe(3);
+    expect(columnsOf(after, 'appointments')).not.toContain('paid_on');
+    expect(table(after, 'appointments')).toEqual(before);
+    after.close();
+  });
+
+  it('an old schema-3 JSON backup (no payment history) restores; payments stay Paid with unknown dates', () => {
+    const old = databaseAtVersion(3);
+    fillVersion2(old);
+    const oldBackup = {
+      app: 'veronica',
+      exportedAt: '2026-12-01T00:00:00.000Z',
+      schemaVersion: 3,
+      settings: table(old, 'settings'),
+      clients: table(old, 'clients'),
+      series: table(old, 'series'),
+      appointments: table(old, 'appointments'),
+    } as BackupData;
+    const db = openDatabase(tempFile());
+    expect(restoreData(db, oldBackup)).toMatchObject({ appointments: 4, payment_events: 0 });
+    expect(pick(table(db, 'appointments'), ['payment_status', 'paid_on'])).toEqual([
+      { payment_status: 'paid', paid_on: null },
+      { payment_status: 'unpaid', paid_on: null },
+      { payment_status: 'paid', paid_on: null },
+      { payment_status: 'paid', paid_on: null },
+    ]);
   });
 
   it('refuses to open a database created by a newer version', () => {

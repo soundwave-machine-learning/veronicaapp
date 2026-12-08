@@ -6,7 +6,8 @@ import request from 'supertest';
 import { openDatabase } from '../../server/db';
 import { createApp } from '../../server/app';
 import { backupDatabaseFile, exportData, readBackupFile, restoreData } from '../../server/backup';
-import { createAppointment, setPaymentStatus, setStatus } from '../../server/appointments';
+import { createAppointment, setStatus } from '../../server/appointments';
+import { setPaymentStatus } from '../../server/payments';
 import { updateSettings, getSettings } from '../../server/settings';
 import { addDays, todayISO } from '../../shared/dates';
 
@@ -42,7 +43,14 @@ describe('backup and restore', () => {
 
     const fresh = openDatabase(path.join(dir, 'fresh.db'));
     const result = restoreData(fresh, readBackupFile(file));
-    expect(result).toEqual({ settings: 1, clients: 2, series: 1, appointments: res.body.appointments.length });
+    expect(result).toEqual({
+      settings: 1,
+      clients: 2,
+      series: 1,
+      appointments: res.body.appointments.length,
+      payment_events: res.body.payment_events.length,
+    });
+    expect(res.body.payment_events.length).toBeGreaterThan(0);
     expect(withoutTimestamp(exportData(fresh))).toEqual(withoutTimestamp(exportData(original)));
     expect(res.body).not.toHaveProperty('app_meta');
 
@@ -87,5 +95,30 @@ describe('backup and restore', () => {
     expect(withoutTimestamp(exportData(target))).toEqual(withoutTimestamp(exportData(db)));
     const nora = target.prepare("SELECT preferences, default_duration_minutes, notes FROM clients WHERE name = 'Nora Fieldstone'").get();
     expect(nora).toEqual({ preferences: 'Unscented products.', default_duration_minutes: 150, notes: 'Lockbox 2468 (fictional).' });
+  });
+
+  it('keeps received dates and payment history (with a reversal and a correction) through .db and JSON backups', async () => {
+    const { recordPayment, correctPaymentDate } = await import('../../server/payments');
+    const db = openDatabase(path.join(dir, 'payments.db'));
+    fillWithFictionalData(db);
+    const a = createAppointment(db, { clientName: 'Nora Fieldstone', date: day(-3), time: '09:00', price: '135' }).appointment;
+    recordPayment(db, a.id, { paymentStatus: 'paid', paidOn: day(-3) });
+    recordPayment(db, a.id, { paymentStatus: 'unpaid' });
+    recordPayment(db, a.id, { paymentStatus: 'paid', paidOn: day(-2) });
+    correctPaymentDate(db, a.id, { paidOn: day(-1), expectedPaidOn: day(-2) });
+    const before = exportData(db);
+    expect(before.payment_events!.filter((e) => e.appointment_id === a.id)).toHaveLength(4);
+
+    const copy = await backupDatabaseFile(db, path.join(dir, 'pay-backups'));
+    const fromDb = openDatabase(':memory:');
+    restoreData(fromDb, readBackupFile(copy));
+    expect(withoutTimestamp(exportData(fromDb))).toEqual(withoutTimestamp(before));
+
+    const json = path.join(dir, 'payments.json');
+    fs.writeFileSync(json, JSON.stringify(before));
+    const fromJson = openDatabase(':memory:');
+    restoreData(fromJson, readBackupFile(json));
+    expect(withoutTimestamp(exportData(fromJson))).toEqual(withoutTimestamp(before));
+    expect(fromJson.prepare('SELECT paid_on FROM appointments WHERE id = ?').get(a.id)).toEqual({ paid_on: day(-1) });
   });
 });

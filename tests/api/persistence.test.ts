@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../server/db';
-import { createAppointment, listAppointments, setPaymentStatus } from '../../server/appointments';
+import { createAppointment, listAppointments } from '../../server/appointments';
+import { setPaymentStatus } from '../../server/payments';
 import { listClients } from '../../server/clients';
 import { addDays, todayISO } from '../../shared/dates';
 

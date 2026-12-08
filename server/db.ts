@@ -95,6 +95,32 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE clients ADD COLUMN default_duration_minutes INTEGER
     CHECK (default_duration_minutes IS NULL OR (default_duration_minutes BETWEEN 15 AND 720));
   `,
+  // 4 (v1.1 Sprint-03): when money actually arrived. paid_on is the business date the owner confirms the
+  // payment was received; paid_at is the exact instant (UTC) Veronica recorded it. Both stay NULL for
+  // payments marked before this version: that date is unknown and is never guessed (not the cleaning
+  // date, not the upgrade date). payment_events keeps a simple history of marks, reversals and date
+  // corrections so a reversal is traceable. An event outlives a planned cleaning that is later removed
+  // (appointment_id becomes NULL; client and service date stay).
+  `
+  ALTER TABLE appointments ADD COLUMN paid_on TEXT
+    CHECK (paid_on IS NULL OR paid_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]');
+  ALTER TABLE appointments ADD COLUMN paid_at TEXT;
+  CREATE INDEX appointments_paid_on ON appointments(paid_on);
+
+  CREATE TABLE payment_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    appointment_id INTEGER REFERENCES appointments(id) ON DELETE SET NULL,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+    service_date TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('paid', 'unpaid', 'date_changed')),
+    paid_on TEXT,
+    previous_paid_on TEXT,
+    amount_cents INTEGER CHECK (amount_cents IS NULL OR amount_cents >= 0),
+    request_id TEXT UNIQUE,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX payment_events_appointment ON payment_events(appointment_id, id);
+  `,
 ];
 
 export function openDatabase(filename: string): DB {

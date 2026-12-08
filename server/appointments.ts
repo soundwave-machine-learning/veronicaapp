@@ -16,7 +16,7 @@ import type {
   CreateAppointmentResult,
   PaymentStatus,
 } from '../shared/types.js';
-import { APPOINTMENT_STATUSES, PAYMENT_STATUSES } from '../shared/types.js';
+import { APPOINTMENT_STATUSES } from '../shared/types.js';
 import { addDays, isValidDate } from '../shared/dates.js';
 import { findConflicts, type TimeSlot } from '../shared/conflicts.js';
 import {
@@ -54,6 +54,8 @@ interface AppointmentRow {
   notes: string | null;
   status: AppointmentStatus;
   payment_status: PaymentStatus;
+  paid_on: string | null;
+  paid_at: string | null;
   request_id: string | null;
   completed_at: string | null;
   canceled_at: string | null;
@@ -105,6 +107,8 @@ function rowToAppointment(row: AppointmentRow): Appointment {
     notes: row.notes,
     status: row.status,
     paymentStatus: row.payment_status,
+    paidOn: row.paid_on,
+    paidAt: row.paid_at,
     completedAt: row.completed_at,
     canceledAt: row.canceled_at,
     createdAt: row.created_at,
@@ -238,6 +242,19 @@ export function listUnpaid(db: DB): Appointment[] {
     )
     .all() as AppointmentRow[];
   return rows.map(rowToAppointment);
+}
+
+/**
+ * Cleanings that matter to a money summary of [from, to]: those dated in the period, plus those whose
+ * payment was received in the period (paid in advance or late). Repeating cleanings are created through
+ * `to` first, so a future period shows what is booked.
+ */
+export function listForFinance(db: DB, from: string, to: string): Appointment[] {
+  if (!isValidDate(from) || !isValidDate(to)) throw new UserError('That date does not look right.');
+  ensureSeriesThrough(db, to > defaultHorizon() ? to : defaultHorizon());
+  return (
+    db.prepare(`${SELECT} WHERE (a.date BETWEEN ? AND ?) OR (a.paid_on BETWEEN ? AND ?)${ORDER}`).all(from, to, from, to) as AppointmentRow[]
+  ).map(rowToAppointment);
 }
 
 /* ------------------------------------------------------------------ */
@@ -526,15 +543,6 @@ export function setStatus(db: DB, id: number, statusInput: unknown, allowConflic
   db.prepare(
     `UPDATE appointments SET status = ?, completed_at = ?, canceled_at = ?, updated_at = ? WHERE id = ?`,
   ).run(status, status === 'completed' ? stamp : null, status === 'canceled' ? stamp : null, stamp, id);
-  return getAppointment(db, id);
-}
-
-export function setPaymentStatus(db: DB, id: number, value: unknown): Appointment {
-  if (!PAYMENT_STATUSES.includes(value as PaymentStatus)) {
-    throw new UserError('Please choose Paid or Unpaid.', 400, 'paymentStatus');
-  }
-  getAppointment(db, id);
-  db.prepare('UPDATE appointments SET payment_status = ?, updated_at = ? WHERE id = ?').run(value, now(), id);
   return getAppointment(db, id);
 }
 

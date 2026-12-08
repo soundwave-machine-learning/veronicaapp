@@ -63,6 +63,13 @@ export interface Appointment {
   notes: string | null;
   status: AppointmentStatus;
   paymentStatus: PaymentStatus;
+  /**
+   * Business date the money was received (YYYY-MM-DD), as confirmed by the owner. Null when unpaid, and for
+   * payments marked before v1.1, whose received date is unknown and never guessed.
+   */
+  paidOn: string | null;
+  /** Exact instant (UTC, ISO) Veronica recorded the payment. Null when unpaid or unknown. */
+  paidAt: string | null;
   completedAt: string | null;
   canceledAt: string | null;
   createdAt: string;
@@ -70,6 +77,38 @@ export interface Appointment {
   /** Client details come from the client record (never copied). */
   client: Pick<Client, 'id' | 'name' | 'phone' | 'address' | 'notes' | 'preferences' | 'archivedAt'>;
   series: SeriesInfo | null;
+}
+
+export const PAYMENT_EVENT_KINDS = ['paid', 'unpaid', 'date_changed'] as const;
+export type PaymentEventKind = (typeof PAYMENT_EVENT_KINDS)[number];
+
+/** One line of a cleaning's payment history. */
+export interface PaymentEvent {
+  id: number;
+  appointmentId: number | null;
+  kind: PaymentEventKind;
+  /** Received date after this change (null after a reversal). */
+  paidOn: string | null;
+  /** Received date before this change (null if there was none or it was unknown). */
+  previousPaidOn: string | null;
+  amountCents: number | null;
+  /** When the change was recorded (UTC instant). */
+  createdAt: string;
+}
+
+export interface PaymentInput {
+  paymentStatus: PaymentStatus;
+  /** Received date when marking paid. Left out = today (business date). */
+  paidOn?: string;
+  /** Random id per tap; a retried request is applied once. */
+  requestId?: string;
+}
+
+export interface PaymentDateInput {
+  paidOn: string;
+  /** The received date the screen showed. If it changed meanwhile, the correction is refused (409). */
+  expectedPaidOn?: string | null;
+  requestId?: string;
 }
 
 export interface ConflictInfo {
