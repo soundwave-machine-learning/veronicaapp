@@ -201,6 +201,19 @@ test('P05-4: a real service-worker update shows Reload and never reloads the pag
   await signIn(page.request);
   await controlled(page);
   await expect(page.locator('.update-banner')).toHaveCount(0);
+  // A takeover while this page already runs the files the server has (as right after a deployment's
+  // first load) is not news: no banner.
+  await page.evaluate(() => navigator.serviceWorker.register('/sw.js?update-test=0'));
+  await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('update-test=0'));
+  await page.waitForTimeout(1000);
+  await expect(page.locator('.update-banner')).toHaveCount(0);
+
+  // Pretend this open page is running an older build: its already-loaded script tag names old files.
+  const runOldBuild = () =>
+    page.evaluate(() => {
+      document.querySelector('script[type="module"][src*="/assets/"]')!.setAttribute('src', '/assets/index-OLDBUILD.js');
+    });
+  await runOldBuild();
   await page.evaluate(() => {
     (window as unknown as Record<string, string>).__samePage = 'yes';
   });
@@ -212,6 +225,16 @@ test('P05-4: a real service-worker update shows Reload and never reloads the pag
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => (window as unknown as Record<string, string>).__samePage)).toBe('yes');
   await banner.getByRole('button', { name: 'Later' }).click();
+  await expect(banner).toHaveCount(0);
+
+  // The next update: Reload loads the new version, and the saved data is all still there.
+  await runOldBuild();
+  await page.evaluate(() => navigator.serviceWorker.register('/sw.js?update-test=2'));
+  await expect(banner).toBeVisible({ timeout: 15_000 });
+  await banner.getByRole('button', { name: 'Reload' }).click();
+  await page.waitForFunction(() => (window as unknown as Record<string, string>).__samePage === undefined);
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: "Today's Schedule" })).toContainText('Gia Readorder');
   await expect(banner).toHaveCount(0);
   await page.evaluate(() => navigator.serviceWorker.register('/sw.js'));
 });
@@ -279,4 +302,30 @@ test('P05-4: offline with nothing saved yet shows a friendly page, not the brows
     await browser.close();
     delete process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS;
   }
+});
+
+test('P05-3: long names and addresses wrap on a 320 px phone; primary buttons stay fully on screen', async ({ browser }) => {
+  const { context, page } = await sized(browser, 320, 720);
+  const longName = 'Maximiliana Wolfeschlegelsteinhausen-Bergerdorff Readorder';
+  const longAddress = '12345 Extraordinarily Long Placeholder Boulevard Northwest, Apartment 1234B, Springfield';
+  const res = await page.request.post('/api/appointments', {
+    data: { clientName: longName, date: day(0), time: '07:00', phone: '555-010-0191', address: longAddress, requestId: crypto.randomUUID() },
+  });
+  expect(res.status()).toBe(201);
+  const { appointment } = await res.json();
+  const offscreen = () =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll('main .btn, main a.btn, main button'))
+        .filter((el) => (el as HTMLElement).offsetParent !== null)
+        .map((el) => ({ text: (el.textContent ?? '').trim(), r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && (r.left < -1 || r.right > document.documentElement.clientWidth + 1))
+        .map(({ text }) => text),
+    );
+  for (const path of ['/', `/appointments/${appointment.id}`, `/clients/${appointment.client.id}`]) {
+    await page.goto(path);
+    await expect(page.getByText(longName).first()).toBeVisible();
+    expect(await overflow(page), `sideways scroll on ${path}`).toBeLessThanOrEqual(0);
+    expect(await offscreen(), `buttons cut off on ${path}`).toEqual([]);
+  }
+  await context.close();
 });
