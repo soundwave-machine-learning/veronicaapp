@@ -63,7 +63,7 @@ export interface Appointment {
   createdAt: string;
   updatedAt: string;
   /** Client details come from the client record (never copied). */
-  client: Pick<Client, 'id' | 'name' | 'phone' | 'address' | 'archivedAt'>;
+  client: Pick<Client, 'id' | 'name' | 'phone' | 'address' | 'notes' | 'archivedAt'>;
   series: SeriesInfo | null;
 }
 

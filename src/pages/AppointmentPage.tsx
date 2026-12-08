@@ -194,7 +194,17 @@ function AppointmentDetails({ appointment }: { appointment: Appointment }) {
                 <dd>{appointment.client.address ?? <span className="muted">Not saved</span>}</dd>
               </div>
               <div>
-                <dt>Notes</dt>
+                <dt>Client notes</dt>
+                <dd className="pre-line client-notes-full">
+                  {appointment.client.notes ?? (
+                    <span className="muted">
+                      No client notes. <Link to={`/clients/${appointment.client.id}`}>Add notes on the client page</Link>
+                    </span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Notes for this cleaning</dt>
                 <dd className="pre-line">{appointment.notes ?? <span className="muted">No notes</span>}</dd>
               </div>
               <div>

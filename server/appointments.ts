@@ -62,6 +62,7 @@ interface AppointmentRow {
   client_name: string;
   client_phone: string | null;
   client_address: string | null;
+  client_notes: string | null;
   client_archived_at: string | null;
   series_frequency: RepeatFrequency | null;
   series_start_date: string | null;
@@ -83,7 +84,7 @@ interface SeriesRow {
 
 const SELECT = `
   SELECT a.*, c.name AS client_name, c.phone AS client_phone, c.address AS client_address,
-         c.archived_at AS client_archived_at, s.frequency AS series_frequency,
+         c.notes AS client_notes, c.archived_at AS client_archived_at, s.frequency AS series_frequency,
          s.start_date AS series_start_date, s.ends_on AS series_ends_on
   FROM appointments a
   JOIN clients c ON c.id = a.client_id
@@ -112,6 +113,9 @@ function rowToAppointment(row: AppointmentRow): Appointment {
       name: row.client_name,
       phone: row.client_phone,
       address: row.client_address,
+      // The client's own notes (gate codes, pets, instructions), read from the client record,
+      // never copied onto the appointment. Only returned to signed-in users, like everything here.
+      notes: row.client_notes,
       archivedAt: row.client_archived_at,
     },
     series:

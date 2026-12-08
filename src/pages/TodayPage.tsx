@@ -134,9 +134,14 @@ function NextCleaningCard({ appointment }: { appointment: Appointment }) {
           <Icon name="map" /> {appointment.client.address}
         </p>
       )}
+      {appointment.client.notes && <ClientNotes notes={appointment.client.notes} />}
       {appointment.notes && (
         <p className="next-notes">
-          <Icon name="note" /> {appointment.notes}
+          <Icon name="note" />{' '}
+          <span>
+            {appointment.client.notes && <strong className="next-notes-label">For this cleaning: </strong>}
+            {appointment.notes}
+          </span>
         </p>
       )}
       <ContactActions
@@ -155,6 +160,24 @@ function NextCleaningCard({ appointment }: { appointment: Appointment }) {
         <Icon name="forward" size={18} />
       </Link>
     </article>
+  );
+}
+
+/** Notes about these clients, which may include gate codes or key locations, are shown as plain text. They are limited to
+ *  a few lines here; the appointment page shows them in full. They are never shown in lists or sent in text messages. */
+const LONG_NOTES_CHARS = 220;
+const LONG_NOTES_LINES = 4;
+function ClientNotes({ notes }: { notes: string }) {
+  const isLong = notes.length > LONG_NOTES_CHARS || notes.split('\n').length > LONG_NOTES_LINES;
+  return (
+    <div className="next-client-notes">
+      <Icon name="note" />
+      <div className="next-client-notes-body">
+        <p className="next-client-notes-label">Client notes</p>
+        <p className="next-client-notes-text">{notes}</p>
+        {isLong && <p className="next-client-notes-more">See all details for the full notes.</p>}
+      </div>
+    </div>
   );
 }
 

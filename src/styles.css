@@ -939,6 +939,57 @@ a.simple-row:hover {
   white-space: pre-line;
 }
 
+.next-notes-label {
+  color: var(--text);
+}
+
+/* Client notes on the Next Cleaning card (Sprint-01 S2). */
+.next-client-notes {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  font-size: 1.1rem;
+}
+
+.next-client-notes .icon {
+  flex-shrink: 0;
+  margin-top: 0.2em;
+}
+
+.next-client-notes-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.next-client-notes-label {
+  font-weight: 700;
+}
+
+/* Long notes are limited to 4 lines here (visual only; the full text is on the appointment page). */
+.next-client-notes-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.next-client-notes-more {
+  font-size: 0.95rem;
+  color: var(--text-muted);
+}
+
+.client-notes-full {
+  overflow-wrap: anywhere;
+}
+
 .next-details-link {
   display: inline-flex;
   align-items: center;
