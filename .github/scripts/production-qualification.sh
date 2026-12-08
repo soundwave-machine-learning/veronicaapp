@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Production start-up qualification for Veronica on a native Linux CI runner.
+#
+# Runs the BUILT app exactly as Render does (`npm start`), with a fresh temporary
+# database, a random throw-away password and fictional data only. The server is
+# reached on 127.0.0.1 from inside the runner; nothing is published.
+# This proves the app on Linux. It is not a reproduction of Render itself.
+#
+# Usage (from the repository root, after `npm ci` and `npm run build`):
+#   bash .github/scripts/production-qualification.sh
+set -uo pipefail
+
+APP_DIR="$(pwd)"
+WORK="$(mktemp -d)"
+PORT="${QUAL_PORT:-3999}"
+BASE="http://127.0.0.1:${PORT}"
+DB="${WORK}/qualification.db"
+LOG="${WORK}/server.log"
+PASSWORD="ci-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::add-mask::${PASSWORD}"; fi
+SERVER_PID=""
+PASSED=0
+FAILED=0
+RESULTS=()
+
+record() { # record <PASS|FAIL> <check> [detail]
+  local status="$1" name="$2" detail="${3:-}"
+  if [ "$status" = PASS ]; then PASSED=$((PASSED + 1)); else FAILED=$((FAILED + 1)); fi
+  RESULTS+=("| ${status} | ${name} | ${detail} |")
+  echo "${status}  ${name}${detail:+  (${detail})}"
+}
+check() { # check <check name> <detail> <command...>
+  local name="$1" detail="$2"; shift 2
+  if "$@"; then record PASS "$name" "$detail"; else record FAIL "$name" "$detail"; fi
+}
+
+# A clean environment for every start: only what the shell needs plus the settings under test.
+run_env() { env -i PATH="$PATH" HOME="$HOME" TZ=UTC "$@"; }
+
+start_server() {
+  run_env DATABASE_PATH="$DB" APP_PASSWORD="$PASSWORD" PORT="$PORT" npm start >"$LOG" 2>&1 &
+  SERVER_PID=$!
+  for _ in $(seq 1 60); do
+    if curl -fsS "${BASE}/api/health" >/dev/null 2>&1; then return 0; fi
+    if ! kill -0 "$SERVER_PID" 2>/dev/null; then return 1; fi
+    sleep 0.5
+  done
+  return 1
+}
+
+stop_server() { # graceful stop the way a host does it: SIGTERM to the `npm start` process
+  local code=0
+  kill -TERM "$SERVER_PID" 2>/dev/null
+  wait "$SERVER_PID" || code=$?
+  SERVER_PID=""
+  return "$code"
+}
+
+port_free() { ! ss -ltn "sport = :${PORT}" | grep -q LISTEN; }
+
+cleanup() {
+  if [ -n "$SERVER_PID" ]; then kill -TERM "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+# HTTP helpers. The session cookie is "Secure" in production, so it is passed by header.
+status_of() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+COOKIE=""
+login() { # login <password>  -> sets COOKIE on success, prints the status code
+  local headers="${WORK}/login.headers" code
+  code=$(curl -s -o /dev/null -D "$headers" -w '%{http_code}' -H 'Content-Type: application/json' \
+    --data "{\"password\":\"$1\"}" "${BASE}/api/login")
+  COOKIE=$(tr -d '\r' <"$headers" | sed -n 's/^[Ss]et-[Cc]ookie: \(veronica_session=[^;]*\).*/\1/p' | head -n 1)
+  echo "$code"
+}
+api() { curl -s -H "Cookie: ${COOKIE}" -H 'Content-Type: application/json' "$@"; }
+json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);console.log(eval(process.argv[1]))})' "$1"; }
+
+echo "== Veronica production qualification"
+echo "commit $(git rev-parse HEAD 2>/dev/null || echo unknown); $(uname -srm); node $(node -v); npm $(npm -v)"
+echo "temporary folder ${WORK}; port ${PORT}; fictional data only"
+
+# ---- 0. Preconditions -----------------------------------------------------------------------
+check "No .env file in the workspace (CI never uses the founder's settings)" "" test ! -e "${APP_DIR}/.env"
+check "Built production files exist" "dist/server/scripts/start.js" test -f dist/server/scripts/start.js
+check "npm start runs the cross-platform launcher" "$(node -p 'require("./package.json").scripts.start')" \
+  test "$(node -p 'require("./package.json").scripts.start')" = "node dist/server/scripts/start.js"
+check "Native SQLite (better-sqlite3) loads and writes" "" node -e '
+  const Database = require("better-sqlite3"); const db = new Database(":memory:");
+  db.exec("CREATE TABLE t (v TEXT)"); db.prepare("INSERT INTO t VALUES (?)").run("ok");
+  if (db.prepare("SELECT v FROM t").get().v !== "ok") process.exit(1);'
+
+# ---- 1. Configuration refusals -------------------------------------------------------------
+refusal() { # refusal <check name> <expected message> <env assignments...>
+  local name="$1" expected="$2" out code; shift 2
+  out=$(run_env "$@" PORT="$PORT" npm start 2>&1); code=$?
+  if [ "$code" = 1 ] && grep -qF "$expected" <<<"$out" && port_free; then
+    record PASS "$name" "exit 1: ${expected}"
+  else
+    record FAIL "$name" "exit ${code}"; echo "$out" | grep -v "$PASSWORD" | tail -n 5
+  fi
+}
+refusal "Missing DATABASE_PATH is refused" "DATABASE_PATH is not set" APP_PASSWORD="$PASSWORD"
+refusal "Missing APP_PASSWORD is refused" "APP_PASSWORD is not set" DATABASE_PATH="$DB"
+refusal "Too-short APP_PASSWORD is refused" "APP_PASSWORD is too short" DATABASE_PATH="$DB" APP_PASSWORD=short7c
+check "Refused starts did not create the database" "" test ! -e "$DB"
+
+# ---- 2. Valid start ------------------------------------------------------------------------
+if start_server; then record PASS "Valid configuration starts with npm start" "health answered"; else
+  record FAIL "Valid configuration starts with npm start" "no health answer"; grep -v "$PASSWORD" "$LOG"; fi
+check "Start-up line shows production binding on all interfaces (Render-compatible)" \
+  "$(grep -o 'running on port [0-9]* ([^)]*)' "$LOG")" grep -qF "running on port ${PORT} (all network interfaces)" "$LOG"
+check "Listens on PORT from the environment, on all interfaces" "$(ss -ltn "sport = :${PORT}" | awk 'NR>1{print $4}' | tr '\n' ' ')" \
+  bash -c "ss -ltn 'sport = :${PORT}' | awk 'NR>1{print \$4}' | grep -Eq '^(\\*|0\\.0\\.0\\.0|\\[::\\]):${PORT}$'"
+check "Health endpoint" "$(curl -s "${BASE}/api/health")" test "$(curl -s "${BASE}/api/health" | json 'v.ok')" = true
+check "Web app is served" "GET / -> $(status_of "${BASE}/")" test "$(status_of "${BASE}/")" = 200
+check "Session reports that a password is required" "" test "$(curl -s "${BASE}/api/session" | json 'v.authRequired && !v.authenticated')" = true
+check "Customer list is protected without signing in" "GET /api/clients -> $(status_of "${BASE}/api/clients")" test "$(status_of "${BASE}/api/clients")" = 401
+check "Backup download is protected without signing in" "GET /api/backup -> $(status_of "${BASE}/api/backup")" test "$(status_of "${BASE}/api/backup")" = 401
+check "Appointments are protected without signing in" "POST /api/appointments -> $(status_of -X POST "${BASE}/api/appointments")" \
+  test "$(status_of -X POST "${BASE}/api/appointments")" = 401
+code=$(login "wrong-password-123"); check "Wrong password is refused" "POST /api/login -> ${code}" test "$code" = 401
+code=$(login "$PASSWORD"); check "Correct password signs in" "POST /api/login -> ${code}" test "$code" = 200 -a -n "$COOKIE"
+
+# ---- 3. Database writes (fictional) ----------------------------------------------------------
+TOMORROW=$(date -u -d tomorrow +%F)
+out=$(api -w '\n%{http_code}' --data '{"name":"CI Fictional Client","phone":"555-010-0199","notes":"Fictional record created by CI"}' "${BASE}/api/clients")
+check "Create a fictional client" "POST /api/clients -> $(tail -n1 <<<"$out")" test "$(tail -n1 <<<"$out")" = 201
+out=$(api -w '\n%{http_code}' --data "{\"clientName\":\"CI Fictional Client\",\"date\":\"${TOMORROW}\",\"time\":\"10:00\"}" "${BASE}/api/appointments")
+check "Book a fictional cleaning for the same client" "POST /api/appointments -> $(tail -n1 <<<"$out")" \
+  test "$(tail -n1 <<<"$out")" = 201 -a "$(head -n -1 <<<"$out" | json 'v.clientCreated')" = false
+APPT_ID=$(head -n -1 <<<"$out" | json 'v.appointment.id')
+
+# ---- 4. Port conflict ----------------------------------------------------------------------
+out=$(run_env DATABASE_PATH="${WORK}/second.db" APP_PASSWORD="$PASSWORD" PORT="$PORT" timeout 30 npm start 2>&1); code=$?
+check "Second copy on the same port stops with a clear message" "exit ${code}" \
+  bash -c "[ '$code' = 1 ] && grep -qF 'port ${PORT} is already in use' <<<\"\$0\" && ! grep -q 'is running on port' <<<\"\$0\"" "$out"
+check "First copy keeps running after the conflict" "" test "$(curl -s "${BASE}/api/health" | json 'v.ok')" = true
+
+# ---- 5. Graceful shutdown --------------------------------------------------------------------
+stop_server; code=$?
+check "SIGTERM stops the server gracefully" "exit ${code}" test "$code" = 0
+check "Port is released after shutdown" "" port_free
+check "Database closed cleanly (no leftover write-ahead log)" "" test ! -s "${DB}-wal"
+
+# ---- 6. Restart and persistence -----------------------------------------------------------
+if start_server; then record PASS "Restart on the same database" ""; else record FAIL "Restart on the same database" ""; grep -v "$PASSWORD" "$LOG"; fi
+code=$(login "$PASSWORD"); check "Sign in again after restart" "POST /api/login -> ${code}" test "$code" = 200
+check "Fictional client persisted across restart" "" bash -c \
+  "curl -s -H 'Cookie: ${COOKIE}' '${BASE}/api/clients' | grep -q 'CI Fictional Client'"
+check "Fictional cleaning persisted across restart" "id ${APPT_ID}" \
+  test "$(api "${BASE}/api/appointments/${APPT_ID}" | json 'v.date || (v.appointment && v.appointment.date)')" = "$TOMORROW"
+stop_server; code=$?
+check "Final graceful shutdown" "exit ${code}" test "$code" = 0 -a "$(port_free && echo free)" = free
+
+# ---- Summary --------------------------------------------------------------------------------
+echo "== ${PASSED} passed, ${FAILED} failed"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  {
+    echo "### Linux production qualification: ${PASSED} passed, ${FAILED} failed"
+    echo "Runner: $(uname -srm), Node $(node -v), npm $(npm -v). Fictional data, temporary database, loopback access only."
+    echo
+    echo "| Result | Check | Detail |"
+    echo "|---|---|---|"
+    printf '%s\n' "${RESULTS[@]}"
+  } >>"$GITHUB_STEP_SUMMARY"
+fi
+[ "$FAILED" = 0 ]

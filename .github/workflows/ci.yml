@@ -1,0 +1,130 @@
+# Veronica continuous integration: tests only, never deploys.
+#
+# - Runs on Linux and Windows with Node.js from .nvmrc (22 = the same major as Render's
+#   NODE_VERSION in render.yaml), using the committed package-lock.json (npm ci).
+# - Uses fictional data, temporary databases and throw-away passwords. No secrets are used,
+#   and the founder's .env is never part of the repository or of this workflow.
+# - Deployment is NOT done here. Render deploys from `main` on its own (render.yaml).
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - claude/veronica-r01-1-foundation
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Read-only token: the workflow only needs to check out the code.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Versions
+        shell: bash
+        run: |
+          echo "runner: ${RUNNER_OS} ${ImageOS:-} ${ImageVersion:-}"
+          node --version
+          npm --version
+      - name: Install dependencies (npm ci, committed lockfile)
+        run: npm ci
+      - name: Native SQLite works (better-sqlite3)
+        run: node -e "const D=require('better-sqlite3');const db=new D(':memory:');db.exec('CREATE TABLE t(v)');db.prepare('INSERT INTO t VALUES (?)').run('ok');if(db.prepare('SELECT v FROM t').get().v!=='ok')process.exit(1);console.log('better-sqlite3 OK, SQLite',db.prepare('select sqlite_version() v').get().v)"
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit and API tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npx playwright test
+      - name: Keep browser-test traces when a test fails (fictional data only)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces-${{ matrix.os }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  linux-production:
+    name: Linux production start-up (npm start)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies (npm ci, committed lockfile)
+        run: npm ci
+      - name: Production build
+        run: npm run build
+      - name: Qualify the built app (refusals, start, auth, writes, restart, shutdown, port conflict)
+        run: bash .github/scripts/production-qualification.sh
+
+  docker-context:
+    name: Docker build context privacy and image start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check .dockerignore with real Docker, then build and start the image
+        run: bash .github/scripts/docker-context-check.sh
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # Blocking gate: nothing with a known vulnerability may ship to the server.
+      - name: Production dependencies (blocking)
+        run: npm audit --omit=dev
+      # Reported, not blocking: development tools never run on the server, and new
+      # advisories appear without any change here. A finding shows as a warning to fix.
+      - name: All dependencies, including development tools (reported)
+        id: full_audit
+        continue-on-error: true
+        run: npm audit
+      - name: Report development-tool findings
+        if: steps.full_audit.outcome == 'failure'
+        run: |
+          echo "::warning title=Development dependency audit::npm audit reports findings in development tools. Production is clean (previous step). See the 'All dependencies' step log."
+          echo "### Development dependency audit: findings reported (non-blocking)" >> "$GITHUB_STEP_SUMMARY"
