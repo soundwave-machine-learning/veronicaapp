@@ -14,6 +14,11 @@ data/
 *.sqlite3
 backups/
 
+# Backups downloaded from Settings -> Download Backup (customer data - never commit).
+# Named veronica-backup-YYYY-MM-DD.json by the app; browsers may add " (1)" or a
+# temporary .crdownload/.part ending. Other JSON files are NOT ignored.
+veronica-backup-*
+
 # Environment files (may contain secrets - never commit)
 .env
 .env.*
@@ -22,8 +27,12 @@ backups/
 # Test output
 test-results/
 playwright-report/
+blob-report/
 coverage/
 .e2e-data/
+
+# Local npm cache folder (if npm is pointed at the project folder)
+.npm-cache/
 
 # Editors / OS
 .DS_Store

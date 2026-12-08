@@ -320,7 +320,7 @@ The service worker (`public/sw.js`) only makes the app installable and lets the 
 - **Headers:** Content-Security-Policy (no inline scripts or styles), HSTS behind HTTPS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, and a minimal `Permissions-Policy`.
 - **Input:** all SQL uses bound parameters. Names, addresses, notes and settings are shown as plain text by React (never as HTML). Message templates only fill in the four known words, and the result is URL-encoded into the `sms:` link. Request bodies are limited to 100 KB.
 - **Privacy:** the server logs only start-up messages and unexpected errors (never request bodies or customer details). Error messages shown to the owner are plain sentences, with no stack traces, SQL or file paths.
-- **Repository hygiene:** this repository is public. Never commit real client names, phone numbers, addresses, appointment data, database files, backups, `.env` files, passwords or keys. `.gitignore` excludes `.env`, `data/`, `backups/` and `*.db`. Demo and test data uses clearly fictional people, `555-010-xxxx` numbers and made-up streets.
+- **Repository hygiene:** this repository is public. Never commit real client names, phone numbers, addresses, appointment data, database files, backups, `.env` files, passwords or keys. `.gitignore` excludes `.env`, `data/`, `backups/`, `*.db` and downloaded `veronica-backup-*` files. Still, save downloaded backups outside the project folder. Demo and test data uses clearly fictional people, `555-010-xxxx` numbers and made-up streets.
 
 ## Other ways to host (optional)
 
