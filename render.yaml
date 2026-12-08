@@ -12,7 +12,11 @@ services:
     autoDeploy: true
     # --include=dev: the build tools (Vite, TypeScript) are dev dependencies.
     buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm start
+    # The server runs as the top-level process, so Render's SIGTERM reaches it directly and it shuts down
+    # gracefully (finishes requests, closes the database, exits 0). Through `npm start`, npm would get the
+    # signal instead (RELEASE-RC SUP-4). Same launcher as `npm start`: production mode and every start-up
+    # safety check are unchanged. CI runs exactly this command (.github/scripts/production-qualification.sh).
+    startCommand: node dist/server/scripts/start.js
     healthCheckPath: /api/health
     # The database lives here. Everything outside this folder is wiped on every deploy.
     disk:

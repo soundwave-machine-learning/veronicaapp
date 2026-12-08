@@ -127,7 +127,7 @@ npm run perf -- perf-results   # optional: timing baseline on fictional 1,000- a
 `.github/workflows/ci.yml` runs on every push to `main` (and the listed development branches), on pull requests to `main`, and on demand. It only **tests**: it never deploys, and it uses no secrets. Render deploys from `main` by itself.
 
 - **Tests** on Linux (Ubuntu 24.04) and Windows (Server 2025) with Node.js from `.nvmrc`: `npm ci`, native SQLite check, lint, type check, unit/API tests, build, browser tests.
-- **Linux production start-up:** runs the built app with `npm start` on a temporary database with fictional data. It checks the start-up refusals, binding, health, sign-in, protected customer data, saving, a port conflict, a clean shutdown and data kept after a restart (`.github/scripts/production-qualification.sh`).
+- **Linux production start-up:** runs the built app with the exact Render start command (`node dist/server/scripts/start.js`) on a temporary database with fictional data. It checks the start-up refusals, binding, health, sign-in, protected customer data, saving, a port conflict, a graceful shutdown when the top-level process gets SIGTERM (exit 0, port released, no leftover process, a write in flight kept or cleanly refused, database integrity), data kept after a restart and after a hard stop (`.github/scripts/production-qualification.sh`).
 - **Docker:** proves that database, backup and `.env` files stay out of the Docker build, then builds and starts the image (`.github/scripts/docker-context-check.sh`).
 - **Dependency audit:** `npm audit --omit=dev` must be clean (blocking). The full `npm audit` is reported as a warning, because development tools never run on the server.
 
@@ -183,7 +183,7 @@ What `render.yaml` sets up:
 | --- | --- |
 | Service | Web service `veronica`, Node runtime, Starter plan, deploys branch `main` automatically |
 | Build | `npm ci --include=dev && npm run build` |
-| Start | `npm start` |
+| Start | `node dist/server/scripts/start.js` (the same launcher as `npm start`, run directly so the server itself receives Render's stop signal) |
 | Health check | `/api/health` |
 | Persistent disk | `veronica-data`, 1 GB, mounted at **`/var/data`** |
 | `DATABASE_PATH` | **`/var/data/veronica.db`** (on the disk) |

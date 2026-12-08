@@ -89,7 +89,7 @@ jobs:
           if-no-files-found: ignore
 
   linux-production:
-    name: Linux production start-up (npm start)
+    name: Linux production start-up (Render start command)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -104,7 +104,7 @@ jobs:
         run: npm ci
       - name: Production build
         run: npm run build
-      - name: Qualify the built app (refusals, start, auth, writes, port conflict, shutdown, restart, hard stop)
+      - name: Qualify the built app with the Render command (refusals, start, auth, writes, port conflict, SIGTERM shutdown, restart, hard stop)
         run: bash .github/scripts/production-qualification.sh
 
   docker-context:
