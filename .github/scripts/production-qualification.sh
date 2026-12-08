@@ -32,6 +32,7 @@ record() { # record <PASS|FAIL|INFO> <check> [detail]   (INFO = observation, not
   echo "${status}  ${name}${detail:+  (${detail})}"
   # A failed check also becomes a GitHub annotation, so the reason is visible on the run page.
   if [ "$status" = FAIL ] && [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=Linux qualification::${name}${detail:+ (${detail})}"; fi
+  if [ "$status" = INFO ] && [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::notice title=Linux qualification observation::${name}${detail:+ (${detail})}"; fi
 }
 check() { # check <check name> <detail> <command...>
   local name="$1" detail="$2"; shift 2
@@ -215,6 +216,11 @@ check "No Veronica server left running at the end" "" wait_port_free
 
 # ---- Summary --------------------------------------------------------------------------------
 echo "== ${PASSED} passed, ${FAILED} failed"
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  # One notice with every result, so the evidence is readable on the run page without opening logs.
+  list=$(printf '%s\n' "${RESULTS[@]}" | sed -e 's/^| //' -e 's/ |$//' -e 's/ | / - /g' | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+  echo "::notice title=Linux qualification: ${PASSED} passed, ${FAILED} failed ($(uname -sr), Node.js $(node -v), npm $(npm -v))::${list}"
+fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "### Linux production qualification: ${PASSED} passed, ${FAILED} failed"

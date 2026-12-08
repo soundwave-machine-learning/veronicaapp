@@ -51,6 +51,8 @@ jobs:
           echo "runner: ${RUNNER_OS} ${ImageOS:-} ${ImageVersion:-}"
           node --version
           npm --version
+          # Also as a notice, so the versions are visible on the run page without opening logs.
+          echo "::notice title=Toolchain (${RUNNER_OS})::image ${ImageOS:-?} ${ImageVersion:-?}; Node.js $(node --version); npm $(npm --version)"
       - name: Install dependencies (npm ci, committed lockfile)
         id: install
         shell: bash
