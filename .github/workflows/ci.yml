@@ -12,6 +12,7 @@ on:
     branches:
       - main
       - claude/veronica-r01-1-foundation
+      - claude/veronica-v1-1-autonomous
   pull_request:
     branches:
       - main
