@@ -1,7 +1,11 @@
 {
+  "id": "/",
   "name": "Veronica",
   "short_name": "Veronica",
   "description": "A simple appointment book for your cleaning business.",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["business", "productivity"],
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

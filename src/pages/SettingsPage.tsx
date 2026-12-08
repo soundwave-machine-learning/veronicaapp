@@ -18,6 +18,7 @@ import { Icon } from '../components/Icon';
 import { ErrorState, Loading } from '../components/States';
 import { useToast } from '../components/Toast';
 import { useChange, useSettings, useToday } from '../hooks';
+import { InstallSection } from '../pwa/InstallSection';
 
 export function SettingsPage() {
   const settings = useSettings();
@@ -31,6 +32,7 @@ export function SettingsPage() {
       {settings.isSuccess && <SettingsForm key={settings.data.updatedAt} settings={settings.data} />}
       <MoneySection />
       <BackupSection />
+      <InstallSection />
       <SignOutSection />
     </div>
   );

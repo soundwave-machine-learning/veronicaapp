@@ -13,7 +13,7 @@ Adding a cleaning takes three fields: **Client name → Date → Time → Add to
 
 Veronica is **not** a CRM, an accounting system or a marketing tool. See [AGENTS.md](AGENTS.md) for the principles that keep it simple.
 
-**Quick links:** [Production deployment](#production-deployment-render) · [First-time setup](#first-time-setup) · [Backing up](#backing-up-veronica) · [Restoring](#restoring-veronica) · [Updating](#updating-veronica) · [Moving to a new owner](#moving-veronica-to-a-new-owner)
+**Quick links:** [Getting started (for the owner)](docs/INSTALL_AND_START.md) · [Production deployment](#production-deployment-render) · [First-time setup](#first-time-setup) · [Backing up](#backing-up-veronica) · [Restoring](#restoring-veronica) · [Updating](#updating-veronica) · [Moving to a new owner](#moving-veronica-to-a-new-owner)
 
 ---
 
@@ -59,10 +59,12 @@ server/
 src/             The web app (React)
   pages/           Today, Calendar, Clients, Client profile, Cleaning details, Money, Settings, Sign in
   components/      Quick Add form, dialogs, buttons, lists, etc.
+  pwa/             Install Veronica steps, install prompt, new-version banner
   styles.css       All styling (large, warm, responsive)
 public/          PWA manifest, service worker, icons
 scripts/         backup.ts, restore.ts, seed-demo.ts, make-icons.mjs
 tests/           Unit tests (tests/unit) and API tests (tests/api)
+docs/            INSTALL_AND_START.md: the owner's getting-started guide
 e2e/             Browser tests for every required workflow, sign-in, first run and screen size
 render.yaml      Render hosting configuration (the production host)
 Dockerfile       Optional: run Veronica in Docker on any other host
@@ -385,7 +387,11 @@ Veronica works fine in a normal browser tab. It can also be added to the home sc
 - **Android (Chrome):** menu ⋮ → *Install app* / *Add to Home screen*.
 - **Computer (Chrome/Edge):** the install icon in the address bar.
 
-The service worker (`public/sw.js`) only makes the app installable and lets the app screen open on a poor connection. It never stores business data: everything under `/api/` always comes from the server. It fetches pages and files from the network *first*, and a new version of it takes over immediately, so a new deployment reaches every device on its next load. Installing requires HTTPS (Render provides it), except on `localhost`. If the service worker ever misbehaves, deploy a `public/sw.js` that calls `self.registration.unregister()`.
+**Settings → Install Veronica** shows these steps for the device in use (the detected device first, the others under *Steps for other devices*). On Chrome, Edge and Android an **Install Veronica** button also appears, but only after the browser fires `beforeinstallprompt`, so Veronica never shows a button the browser cannot honour. Inside an installed app the section says *Veronica is installed on this device*. The owner's step-by-step guide is [docs/INSTALL_AND_START.md](docs/INSTALL_AND_START.md).
+
+The manifest has an explicit `"id": "/"`. It is the same id browsers derived from `start_url` before, so existing home-screen installs keep their identity.
+
+The service worker (`public/sw.js`) only makes the app installable and lets the app screen open on a poor connection. It never stores business data: everything under `/api/` always comes from the server. It fetches pages and files from the network *first*, and a new version of it takes over immediately, so a new deployment reaches every device on its next load. When a new service worker takes over an open page, Veronica shows *A new version of Veronica is ready.* with **Reload** and **Later**. It never reloads by itself, because a form may be half filled. With no connection and no saved app screen, a navigation gets a small self-contained *You're offline* page (no business data) instead of the browser's error page. The cache name is `veronica-shell-v3`; older caches are deleted when the new worker activates. Installing requires HTTPS (Render provides it), except on `localhost`. If the service worker ever misbehaves, deploy a `public/sw.js` that calls `self.registration.unregister()`.
 
 ## Security and privacy
 

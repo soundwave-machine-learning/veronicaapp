@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Appointment } from '../../shared/types';
 import {
@@ -23,6 +24,7 @@ import { ErrorState, Loading } from '../components/States';
 import { useToast } from '../components/Toast';
 import { useAppointments, useChange, useNextAfter, useSettings, useToday, useUnpaid } from '../hooks';
 import { DEFAULT_BUSINESS_NAME } from '../../shared/templates';
+import { useMediaQuery, WIDE_QUERY } from '../useMediaQuery';
 
 /** The home screen: today's date, how many cleanings, the next one, the day's list, tomorrow and today's money. */
 export function TodayPage() {
@@ -78,10 +80,8 @@ export function TodayPage() {
       {appointments.isError && <ErrorState error={appointments.error} onRetry={() => appointments.refetch()} />}
 
       {appointments.isSuccess && (
-        <div className="today-grid">
-          {/* Two columns from 1024 px: "where I'm going" and "the day on paper". Narrower, the columns dissolve
-              (display: contents) and the sections stack as Next, Schedule, Tomorrow, Money, Not Paid Yet. */}
-          <div className="today-col today-col-main">
+        <TodaySections
+          next={
             <section className="today-next" aria-labelledby="next-heading">
               <h2 id="next-heading" className="section-label">
                 Next Cleaning
@@ -105,11 +105,8 @@ export function TodayPage() {
                 </div>
               )}
             </section>
-
-            <TomorrowSection tomorrow={addDays(today, 1)} />
-          </div>
-
-          <div className="today-col today-col-side">
+          }
+          schedule={
             <section className="today-schedule" aria-labelledby="schedule-heading">
               <h2 id="schedule-heading" className="section-label">
                 Today's Schedule
@@ -120,13 +117,56 @@ export function TodayPage() {
                 emptyMessage="No cleanings today. Your schedule is clear."
               />
             </section>
-
-            <TodayMoneySection summary={summary} />
-
-            <UnpaidSection />
-          </div>
-        </div>
+          }
+          tomorrow={<TomorrowSection tomorrow={addDays(today, 1)} />}
+          money={<TodayMoneySection summary={summary} />}
+          unpaid={<UnpaidSection />}
+        />
       )}
+    </div>
+  );
+}
+
+interface SectionSlots {
+  next: ReactNode;
+  schedule: ReactNode;
+  tomorrow: ReactNode;
+  money: ReactNode;
+  unpaid: ReactNode;
+}
+
+/**
+ * The page order IS the reading order (keyboard Tab, screen readers and the eye all agree):
+ * - 1024 px and wider: two columns, "where I'm going" (Next, Tomorrow) and "the day on paper"
+ *   (Schedule, Money, Not Paid Yet). Unchanged from the approved Sprint-01 layout.
+ * - Narrower: one column, Next, Schedule, Tomorrow, Money, Not Paid Yet, built in that order.
+ *   (Sprint-01 reordered these with CSS only, so phones read them in a different order than
+ *   shown: defect D-2 / SUP-2.)
+ */
+function TodaySections({ next, schedule, tomorrow, money, unpaid }: SectionSlots) {
+  const wide = useMediaQuery(WIDE_QUERY);
+  if (wide) {
+    return (
+      <div className="today-grid today-grid-wide">
+        <div className="today-col today-col-main">
+          {next}
+          {tomorrow}
+        </div>
+        <div className="today-col today-col-side">
+          {schedule}
+          {money}
+          {unpaid}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="today-grid">
+      {next}
+      {schedule}
+      {tomorrow}
+      {money}
+      {unpaid}
     </div>
   );
 }

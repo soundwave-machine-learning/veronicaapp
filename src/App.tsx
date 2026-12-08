@@ -16,6 +16,7 @@ import { MoneyPage } from './pages/MoneyPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TodayPage } from './pages/TodayPage';
+import { UpdateBanner } from './pwa/UpdateBanner';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -75,6 +76,7 @@ function AuthGate() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      <UpdateBanner />
       <BrowserRouter>
         <AuthGate />
       </BrowserRouter>
