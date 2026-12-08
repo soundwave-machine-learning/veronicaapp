@@ -33,7 +33,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        # windows-2022 has Visual Studio 2022, like the founder's laptop. better-sqlite3 uses its
+        # bundled prebuilt binary, but npm still runs node-gyp's configure step, and the node-gyp
+        # bundled with Node 22's npm (11.x) cannot detect the Visual Studio 2026 on windows-2025.
+        os: [ubuntu-24.04, windows-2022]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -99,7 +102,7 @@ jobs:
         run: npm ci
       - name: Production build
         run: npm run build
-      - name: Qualify the built app (refusals, start, auth, writes, restart, shutdown, port conflict)
+      - name: Qualify the built app (refusals, start, auth, writes, port conflict, shutdown, restart, hard stop)
         run: bash .github/scripts/production-qualification.sh
 
   docker-context:
