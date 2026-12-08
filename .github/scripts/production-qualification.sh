@@ -50,7 +50,7 @@ is_descendant() { # is_descendant <pid> <ancestor pid>
   local p="$1"
   while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
     [ "$p" = "$2" ] && return 0
-    p=$(awk '{print $4}' "/proc/${p}/stat" 2>/dev/null)
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ') # (npm renames itself "npm start", so /proc/PID/stat fields shift)
   done
   return 1
 }
