@@ -64,6 +64,18 @@ test('SC04-3: an intentional double booking stays visible everywhere it is liste
   await expect(tuesday.getByRole('link', { name: /Cara Placeholder/ })).toContainText('Overlaps another cleaning');
   await expect(tuesday.getByRole('link', { name: /Dee Overlap/ })).toContainText('Overlaps another cleaning');
   await expect(tuesday.getByRole('link', { name: /Ben Sample/ })).not.toContainText('Overlaps');
+  // Seven desktop columns are narrow: the mark wraps inside its card and never widens the column.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const column = await tuesday.boundingBox();
+  for (const item of await tuesday.locator('.week-item').all()) {
+    const box = await item.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(column!.x + column!.width);
+    const badge = item.locator('.badge-overlap');
+    if (await badge.count()) {
+      const b = await badge.boundingBox();
+      expect(b!.x + b!.width).toBeLessThanOrEqual(box!.x + box!.width);
+    }
+  }
   await tuesday.getByRole('link', { name: /Dee Overlap/ }).click();
   await expect(page.locator('.badge-row')).toContainText('Overlaps another cleaning');
 });
@@ -96,6 +108,7 @@ test('SC04-5: the week shows booked time only, and Print Schedule leaves out pri
   const sheet = page.locator('.print-schedule');
   await expect(sheet).toBeVisible();
   await expect(page.locator('.week-grid')).toBeHidden();
+  await expect(page.locator('.calendar-header')).toBeHidden();
   await expect(page.locator('.topbar')).toBeHidden();
   await expect(sheet.locator('tbody tr')).toHaveCount(4);
   await expect(sheet).toContainText('Ava Brightwater-Zoë');

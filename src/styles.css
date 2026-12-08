@@ -1435,6 +1435,18 @@ a.simple-row:hover {
   overflow-wrap: anywhere;
 }
 
+/* A narrow week column must never be widened by a badge: let it wrap inside the card. */
+.week-list,
+.week-item {
+  min-width: 0;
+}
+
+.week-item .badge {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+}
+
 .week-item-status {
   display: inline-flex;
   align-items: center;
@@ -2449,7 +2461,8 @@ select.input {
 
   .page-calendar .week-grid,
   .page-calendar .calendar-controls,
-  .page-calendar .week-summary {
+  .page-calendar .week-summary,
+  .page-calendar:has(.print-schedule) .calendar-header {
     display: none !important;
   }
 
