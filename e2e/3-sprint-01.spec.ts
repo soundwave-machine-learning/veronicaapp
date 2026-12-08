@@ -254,21 +254,29 @@ test.describe('dates at month and year ends, and across time zones', () => {
     });
   }
 
-  test("Tomorrow follows the device's own calendar day near midnight", async ({ browser }) => {
+  test('Today and Tomorrow follow the business time zone on every device, wherever it is (SUP-3)', async ({ browser, page }) => {
+    // Replaces the Sprint-01 "device's own calendar day" check, as approved in SUP-3.
     // 05:30 UTC on Jan 1, 2031 is still Dec 31 in Denver, but already the afternoon of Jan 1 in Tokyo.
     const instant = new Date('2031-01-01T05:30:00Z');
-    for (const [timezoneId, today, tomorrowLabel] of [
-      ['America/Denver', 'Tuesday, December 31, 2030', 'Wednesday, Jan 1'],
-      ['Asia/Tokyo', 'Wednesday, January 1, 2031', 'Thursday, Jan 2'],
-    ] as const) {
-      const context = await browser.newContext({ timezoneId, baseURL: 'http://localhost:3202', viewport: { width: 1440, height: 900 } });
-      const page = await context.newPage();
-      await signIn(page.request);
-      await page.clock.setFixedTime(instant);
-      await page.goto('/');
-      await expect(page.locator('.today-date')).toHaveText(today);
-      await expect(region(page, 'Tomorrow')).toContainText(tomorrowLabel);
-      await context.close();
+    const before = (await (await page.request.get('/api/time')).json()).timeZone;
+    const choose = async (timeZone: string) => {
+      const settings = await (await page.request.get('/api/settings')).json();
+      expect((await page.request.put('/api/settings', { data: { ...settings, timeZone } })).status()).toBe(200);
+    };
+    await choose('America/Denver');
+    try {
+      for (const timezoneId of ['America/Denver', 'Asia/Tokyo']) {
+        const context = await browser.newContext({ timezoneId, baseURL: 'http://localhost:3202', viewport: { width: 1440, height: 900 } });
+        const device = await context.newPage();
+        await signIn(device.request);
+        await device.clock.setFixedTime(instant);
+        await device.goto('/');
+        await expect(device.locator('.today-date'), `device in ${timezoneId}`).toHaveText('Tuesday, December 31, 2030');
+        await expect(region(device, 'Tomorrow'), `device in ${timezoneId}`).toContainText('Wednesday, Jan 1 · 1 cleaning');
+        await context.close();
+      }
+    } finally {
+      await choose(before);
     }
   });
 });

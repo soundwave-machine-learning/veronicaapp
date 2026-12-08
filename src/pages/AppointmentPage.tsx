@@ -35,8 +35,8 @@ export function AppointmentPage() {
         Back
       </button>
       {appointment.isPending && <Loading />}
-      {appointment.isError && <ErrorState error={appointment.error} onRetry={() => appointment.refetch()} />}
-      {appointment.isSuccess && <AppointmentDetails appointment={appointment.data} />}
+      {appointment.isError && appointment.data === undefined && <ErrorState error={appointment.error} onRetry={() => appointment.refetch()} />}
+      {appointment.data !== undefined && <AppointmentDetails appointment={appointment.data} />}
     </div>
   );
 }
@@ -53,11 +53,14 @@ function AppointmentDetails({ appointment }: { appointment: Appointment }) {
   const sameDays = useAppointments(addDays(appointment.date, -1), addDays(appointment.date, 1));
   const overlapsOther = overlappingIds(sameDays.data ?? []).has(appointment.id) && appointment.status !== 'canceled';
 
+  // Every change carries the revision this screen shows: if another device changed the cleaning
+  // meanwhile, nothing is saved and the latest version is shown instead (Sprint-06).
+  const expectedRevision = appointment.revision;
   const status = useChange((input: { status: Appointment['status']; allowConflict?: boolean }) =>
-    api.setStatus(appointment.id, input.status, input.allowConflict),
+    api.setStatus(appointment.id, input.status, input.allowConflict, { expectedRevision }),
   );
-  const payment = useChange((requestId: string) => api.setPayment(appointment.id, 'unpaid', { requestId }));
-  const stop = useChange(() => api.stopRepeating(appointment.id, today));
+  const payment = useChange((requestId: string) => api.setPayment(appointment.id, 'unpaid', { requestId, expectedRevision }));
+  const stop = useChange(() => api.stopRepeating(appointment.id, today, { expectedRevision }));
 
   const name = appointment.client.name;
   const busy = status.isPending || payment.isPending || stop.isPending;

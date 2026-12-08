@@ -27,7 +27,9 @@ const server = (port: number, name: string) => ({
     // Test servers stay on this computer only (production would listen on all interfaces).
     LISTEN_HOST: '127.0.0.1',
     APP_PASSWORD: E2E_PASSWORD,
-    TZ: process.env.TZ ?? 'UTC',
+    // The machine's own zone (UTC on CI). Business dates follow the server zone until one is chosen in
+    // Settings (SUP-3), so the tests' "today" (helpers.ts, this machine's calendar) is the business today.
+    TZ: process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   },
 });
 

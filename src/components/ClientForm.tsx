@@ -2,11 +2,11 @@ import { useState, type FormEvent } from 'react';
 import type { Client, ClientInput } from '../../shared/types';
 import { formatDuration } from '../../shared/dates';
 import { checkName, checkPhone, checkPrice, priceInputValue } from '../../shared/validation';
-import { api, ApiError, errorMessage } from '../api';
+import { api, ApiError, errorMessage, isStale } from '../api';
 import { useChange, useSettings } from '../hooks';
 import { DURATION_CHOICES } from './AppointmentForm';
 import { Dialog } from './Dialog';
-import { Field, FormError } from './Field';
+import { Field, FormError, StaleNotice } from './Field';
 import { useToast } from './Toast';
 
 interface ClientFormDialogProps {
@@ -28,11 +28,8 @@ interface FormValues {
   defaultDurationMinutes: string;
 }
 
-/** Add a client or edit their details. Only the name is required. */
-export function ClientFormDialog({ client, onClose, onSaved }: ClientFormDialogProps) {
-  const toast = useToast();
-  const { data: settings } = useSettings();
-  const [values, setValues] = useState<FormValues>({
+function formValues(client?: Client): FormValues {
+  return {
     name: client?.name ?? '',
     phone: client?.phone ?? '',
     address: client?.address ?? '',
@@ -40,12 +37,30 @@ export function ClientFormDialog({ client, onClose, onSaved }: ClientFormDialogP
     preferences: client?.preferences ?? '',
     defaultPrice: priceInputValue(client?.defaultPriceCents),
     defaultDurationMinutes: client?.defaultDurationMinutes ? String(client.defaultDurationMinutes) : '',
-  });
+  };
+}
+
+/** Add a client or edit their details. Only the name is required. */
+export function ClientFormDialog({ client, onClose, onSaved }: ClientFormDialogProps) {
+  const toast = useToast();
+  const { data: settings } = useSettings();
+  const [values, setValues] = useState<FormValues>(() => formValues(client));
+  // The version this form started from; a save is refused if another device changed the client since.
+  const [base, setBase] = useState(client);
+  const [latest, setLatest] = useState<Client | null>(null);
   const savedLength = client?.defaultDurationMinutes ?? null;
   const lengthChoices = savedLength && !DURATION_CHOICES.includes(savedLength) ? [...DURATION_CHOICES, savedLength].sort((a, b) => a - b) : DURATION_CHOICES;
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const save = useChange((input: ClientInput) => (client ? api.updateClient(client.id, input) : api.createClient(input)));
+  const save = useChange((input: ClientInput) =>
+    client ? api.updateClient(client.id, { ...input, expectedRevision: base?.revision }) : api.createClient(input),
+  );
+  const loadLatest = () => {
+    if (!latest) return;
+    setValues(formValues(latest));
+    setBase(latest);
+    setLatest(null);
+  };
 
   const set = (field: keyof FormValues) => (value: string) => {
     setValues((v) => ({ ...v, [field]: value }));
@@ -81,6 +96,7 @@ export function ClientFormDialog({ client, onClose, onSaved }: ClientFormDialogP
         onClose();
       },
       onError: (error) => {
+        if (isStale(error)) return setLatest(error.latest as Client);
         if (error instanceof ApiError && error.field && error.field in values) {
           setErrors({ [error.field]: error.message });
           return focus(error.field);
@@ -208,6 +224,7 @@ export function ClientFormDialog({ client, onClose, onSaved }: ClientFormDialogP
             />
           )}
         </Field>
+        {latest && <StaleNotice onLoadLatest={loadLatest} />}
         <FormError message={formError} />
         <div className="button-row">
           <button type="submit" className="btn btn-primary btn-large" disabled={save.isPending}>

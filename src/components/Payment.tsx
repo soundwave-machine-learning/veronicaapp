@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { Appointment, PaymentEvent } from '../../shared/types';
 import { addDays, formatDateShort, formatDateShortWithYear } from '../../shared/dates';
 import { formatPrice } from '../../shared/validation';
-import { api, ApiError, errorMessage, newRequestId } from '../api';
+import { api, ApiError, errorMessage } from '../api';
 import { useBusinessToday, useChange, usePayments } from '../hooks';
 import { Dialog } from './Dialog';
 import { Field, FormError } from './Field';
@@ -33,13 +33,14 @@ export function PaymentDateDialog({ appointment, mode, onClose }: PaymentDateDia
   const [date, setDate] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  // One id per dialog: a double tap or a retry after a lost connection is recorded once.
-  const [requestId] = useState(newRequestId);
+  // A double tap, or a retry after a lost connection, is recorded once: the API client gives each
+  // attempted change its own request id. The revision makes a save from an out-of-date screen fail safely.
+  const expectedRevision = appointment.revision;
   const save = useChange(() =>
     mode === 'mark'
       ? // Left as today: let the server use the business date (so a device in another zone cannot shift it).
-        api.setPayment(appointment.id, 'paid', { paidOn: date === today ? undefined : date, requestId })
-      : api.correctPaymentDate(appointment.id, { paidOn: date, expectedPaidOn: appointment.paidOn, requestId }),
+        api.setPayment(appointment.id, 'paid', { paidOn: date === today ? undefined : date, expectedRevision })
+      : api.correctPaymentDate(appointment.id, { paidOn: date, expectedPaidOn: appointment.paidOn, expectedRevision }),
   );
 
   const submit = (event: FormEvent) => {

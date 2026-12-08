@@ -3,12 +3,12 @@ import type { Appointment, ConflictInfo } from '../../shared/types';
 import { formatDuration, timeOptions, formatTime, formatDateFriendly } from '../../shared/dates';
 import { REPEAT_LABELS } from '../../shared/recurrence';
 import { checkDate, checkPrice, checkTime, priceInputValue } from '../../shared/validation';
-import { api, ApiError, errorMessage } from '../api';
+import { api, ApiError, errorMessage, isStale } from '../api';
 import { useChange, useToday } from '../hooks';
 import { ConflictNotice } from './ConflictNotice';
 import { useConfirm } from './Confirm';
 import { Dialog } from './Dialog';
-import { Field, FormError } from './Field';
+import { Field, FormError, StaleNotice } from './Field';
 import { useToast } from './Toast';
 
 export const DURATION_CHOICES = [60, 90, 120, 150, 180, 210, 240, 300, 360, 480];
@@ -48,6 +48,9 @@ function AppointmentForm({ appointment, mode, onClose }: AppointmentFormProps) {
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictInfo | null>(null);
+  // The version this form started from. A save is refused if the cleaning changed since (another device).
+  const [base, setBase] = useState(appointment);
+  const [latest, setLatest] = useState<Appointment | null>(null);
   const update = useChange((input: { allowConflict: boolean }) =>
     api.updateAppointment(appointment.id, {
       date,
@@ -56,8 +59,21 @@ function AppointmentForm({ appointment, mode, onClose }: AppointmentFormProps) {
       scope,
       today,
       allowConflict: input.allowConflict,
+      expectedRevision: base.revision,
     }),
   );
+
+  const loadLatest = () => {
+    if (!latest) return;
+    setDate(latest.date);
+    setTime(latest.time);
+    setDuration(latest.durationMinutes);
+    setPrice(priceInputValue(latest.priceCents));
+    setNotes(latest.notes ?? '');
+    setBase(latest);
+    setLatest(null);
+    setConflict(null);
+  };
 
   const times = useMemo(() => {
     const list = timeOptions();
@@ -113,6 +129,7 @@ function AppointmentForm({ appointment, mode, onClose }: AppointmentFormProps) {
           onClose();
         },
         onError: (error) => {
+          if (isStale(error)) return setLatest(error.latest as Appointment);
           if (error instanceof ApiError && error.conflict) return setConflict(error.conflict);
           if (error instanceof ApiError && error.field && ['date', 'time', 'price'].includes(error.field)) {
             setErrors({ [error.field]: error.message });
@@ -248,6 +265,7 @@ function AppointmentForm({ appointment, mode, onClose }: AppointmentFormProps) {
           }}
         />
       )}
+      {latest && <StaleNotice onLoadLatest={loadLatest} />}
       <FormError message={formError} />
 
       {!conflict && (

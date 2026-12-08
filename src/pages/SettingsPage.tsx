@@ -10,14 +10,15 @@ import {
   messageSize,
 } from '../../shared/templates';
 import { checkName, checkPhone, checkTemplate } from '../../shared/validation';
-import { api, ApiError, errorMessage } from '../api';
+import { api, ApiError, errorMessage, isStale } from '../api';
 import { DURATION_CHOICES } from '../components/AppointmentForm';
-import { Field, FormError } from '../components/Field';
+import { Field, FormError, StaleNotice } from '../components/Field';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { ErrorState, Loading } from '../components/States';
 import { useToast } from '../components/Toast';
-import { useChange, useSettings, useToday } from '../hooks';
+import { useBusinessTime, useChange, useSettings, useToday } from '../hooks';
+import { COMMON_TIME_ZONES, systemTimeZone } from '../../shared/businessTime';
 import { InstallSection } from '../pwa/InstallSection';
 
 export function SettingsPage() {
@@ -28,8 +29,8 @@ export function SettingsPage() {
         <h1 className="page-title">Settings</h1>
       </header>
       {settings.isPending && <Loading />}
-      {settings.isError && <ErrorState error={settings.error} onRetry={() => settings.refetch()} />}
-      {settings.isSuccess && <SettingsForm key={settings.data.updatedAt} settings={settings.data} />}
+      {settings.isError && settings.data === undefined && <ErrorState error={settings.error} onRetry={() => settings.refetch()} />}
+      {settings.data !== undefined && <SettingsForm settings={settings.data} />}
       <MoneySection />
       <BackupSection />
       <InstallSection />
@@ -38,22 +39,57 @@ export function SettingsPage() {
   );
 }
 
-type Errors = Partial<Record<'businessName' | 'ownerName' | 'businessPhone' | 'reminderTemplate' | 'onMyWayTemplate', string>>;
+type Errors = Partial<Record<'businessName' | 'ownerName' | 'businessPhone' | 'reminderTemplate' | 'onMyWayTemplate' | 'timeZone', string>>;
 
-function SettingsForm({ settings }: { settings: Settings }) {
-  const toast = useToast();
-  const today = useToday();
-  const [values, setValues] = useState({
+function settingsValues(settings: Settings, zoneInUse: string) {
+  return {
     businessName: settings.businessName,
     ownerName: settings.ownerName,
     businessPhone: settings.businessPhone ?? '',
     defaultDurationMinutes: settings.defaultDurationMinutes,
     reminderTemplate: settings.reminderTemplate,
     onMyWayTemplate: settings.onMyWayTemplate,
-  });
+    timeZone: settings.timeZone ?? zoneInUse,
+  };
+}
+
+function SettingsForm({ settings }: { settings: Settings }) {
+  const toast = useToast();
+  const today = useToday();
+  const businessTime = useBusinessTime();
+  // Until the owner chooses, the zone in use is the server's; the list starts on it.
+  const zoneInUse = businessTime.data?.timeZone ?? systemTimeZone();
+  const [values, setValues] = useState(() => settingsValues(settings, zoneInUse));
+  // What the form showed when it started from `base`, to tell an untouched form from an edited one.
+  const [startValues, setStartValues] = useState(values);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const save = useChange(api.saveSettings);
+  // The version this form started from; a save is refused if another device saved Settings since.
+  const [base, setBase] = useState(settings);
+  const [latest, setLatest] = useState<Settings | null>(null);
+  const save = useChange((input: typeof values) => api.saveSettings({ ...input, expectedRevision: base.revision }));
+  const startFrom = (record: Settings) => {
+    const next = settingsValues(record, zoneInUse);
+    setValues(next);
+    setStartValues(next);
+    setBase(record);
+  };
+  const loadLatest = () => {
+    if (!latest) return;
+    startFrom(latest);
+    setLatest(null);
+  };
+  // Settings saved on another device arrive with the regular refresh. An untouched form follows them;
+  // a form being edited keeps what is typed (the save is then refused as stale, with Load Latest).
+  const pristine = JSON.stringify(values) === JSON.stringify(startValues);
+  if (settings.revision > base.revision && pristine) {
+    // Adjusting state while rendering (React's pattern for following a changed prop): runs once per change.
+    startFrom(settings);
+  }
+  const deviceZone = systemTimeZone();
+  const zoneChoices = COMMON_TIME_ZONES.some((z) => z.zone === values.timeZone)
+    ? COMMON_TIME_ZONES
+    : [...COMMON_TIME_ZONES, { zone: values.timeZone, label: values.timeZone.replace(/_/g, ' ') }];
 
   const set = <K extends keyof typeof values>(field: K, value: (typeof values)[K]) => {
     setValues((v) => ({ ...v, [field]: value }));
@@ -90,9 +126,13 @@ function SettingsForm({ settings }: { settings: Settings }) {
       return;
     }
     save.mutate(values, {
-      onSuccess: () => toast.success('Settings saved.'),
+      onSuccess: (saved) => {
+        startFrom(saved);
+        toast.success('Settings saved.');
+      },
       onError: (error) => {
-        if (error instanceof ApiError && error.field) setErrors({ [error.field]: error.message });
+        if (isStale(error)) setLatest(error.latest as Settings);
+        else if (error instanceof ApiError && error.field) setErrors({ [error.field]: error.message });
         else setFormError(errorMessage(error));
       },
     });
@@ -167,6 +207,31 @@ function SettingsForm({ settings }: { settings: Settings }) {
             </select>
           )}
         </Field>
+        <Field
+          label="Business time zone"
+          error={errors.timeZone}
+          hint={
+            `Today and Tomorrow follow this time zone on every phone and computer, wherever they are.` +
+            (settings.timeZone ? '' : ' Not chosen yet: Veronica is using the server’s time zone.') +
+            (deviceZone !== values.timeZone ? ` This device is set to ${deviceZone.replace(/_/g, ' ')}.` : '')
+          }
+        >
+          {(props) => (
+            <select
+              {...props}
+              data-field="settings-timeZone"
+              className="input"
+              value={values.timeZone}
+              onChange={(event) => set('timeZone', event.target.value)}
+            >
+              {zoneChoices.map((choice) => (
+                <option key={choice.zone} value={choice.zone}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
       </section>
 
       <section className="card settings-section" aria-labelledby="messages-heading">
@@ -218,6 +283,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         </button>
       </section>
 
+      {latest && <StaleNotice onLoadLatest={loadLatest} />}
       <FormError message={formError} />
       <div className="settings-save">
         <button type="submit" className="btn btn-primary btn-huge" disabled={save.isPending}>

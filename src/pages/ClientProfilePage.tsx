@@ -26,8 +26,8 @@ export function ClientProfilePage() {
   const [showAllUpcoming, setShowAllUpcoming] = useState(false);
   const [showAllPast, setShowAllPast] = useState(false);
   const client = useClient(id);
-  const archive = useChange(() => api.archiveClient(id, today));
-  const restore = useChange(() => api.restoreClient(id));
+  const archive = useChange(() => api.archiveClient(id, today, { expectedRevision: client.data?.revision }));
+  const restore = useChange(() => api.restoreClient(id, { expectedRevision: client.data?.revision }));
 
   const editing = params.get('edit') === '1';
   const setEditing = (value: boolean) => {
@@ -38,7 +38,7 @@ export function ClientProfilePage() {
   };
 
   if (client.isPending) return <Loading />;
-  if (client.isError) return <ErrorState error={client.error} onRetry={() => client.refetch()} />;
+  if (client.data === undefined) return <ErrorState error={client.error} onRetry={() => client.refetch()} />;
 
   const data = client.data;
   const upcoming = data.appointments.filter((a) => a.status === 'scheduled' && a.date >= today);

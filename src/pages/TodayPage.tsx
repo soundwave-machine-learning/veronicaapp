@@ -36,7 +36,7 @@ export function TodayPage() {
   const active = list.filter((a) => a.status !== 'canceled');
   const done = active.filter((a) => a.status === 'completed').length;
   const next = list.find((a) => a.status === 'scheduled') ?? null;
-  const upcoming = useNextAfter(today, appointments.isSuccess && !next);
+  const upcoming = useNextAfter(today, appointments.data !== undefined && !next);
   const summary = summarizeDay(list);
   const workload = workloadLine(summary, formatDuration);
 
@@ -47,7 +47,7 @@ export function TodayPage() {
         <div className="today-title-row">
           <div>
             <h1 className="page-title">Today</h1>
-            {appointments.isSuccess && (
+            {appointments.data !== undefined && (
               <p className="today-count">
                 {active.length === 0
                   ? 'No cleanings today'
@@ -55,7 +55,7 @@ export function TodayPage() {
                 {done > 0 && <span className="today-done"> · {done} done</span>}
               </p>
             )}
-            {appointments.isSuccess && workload && <p className="today-workload">{workload}</p>}
+            {appointments.data !== undefined && workload && <p className="today-workload">{workload}</p>}
           </div>
           <button type="button" className="btn btn-primary btn-huge today-add" onClick={() => addCleaning({ date: today })}>
             <Icon name="plus" size={26} />
@@ -77,9 +77,9 @@ export function TodayPage() {
       )}
 
       {appointments.isPending && <Loading />}
-      {appointments.isError && <ErrorState error={appointments.error} onRetry={() => appointments.refetch()} />}
+      {appointments.isError && appointments.data === undefined && <ErrorState error={appointments.error} onRetry={() => appointments.refetch()} />}
 
-      {appointments.isSuccess && (
+      {appointments.data !== undefined && (
         <TodaySections
           next={
             <section className="today-next" aria-labelledby="next-heading">
@@ -173,15 +173,15 @@ function TodaySections({ next, schedule, tomorrow, money, unpaid }: SectionSlots
 
 function NextCleaningCard({ appointment }: { appointment: Appointment }) {
   const toast = useToast();
-  const complete = useChange((id: number) => api.setStatus(id, 'completed'));
-  const undo = useChange((id: number) => api.setStatus(id, 'scheduled', true));
+  const complete = useChange((shown: Appointment) => api.setStatus(shown.id, 'completed', false, { expectedRevision: shown.revision }));
+  const undo = useChange((done: Appointment) => api.setStatus(done.id, 'scheduled', true, { expectedRevision: done.revision }));
 
   const markComplete = () =>
-    complete.mutate(appointment.id, {
-      onSuccess: () =>
+    complete.mutate(appointment, {
+      onSuccess: (done) =>
         toast.success(`${appointment.client.name}'s cleaning is marked complete.`, {
           label: 'Undo',
-          onClick: () => undo.mutate(appointment.id),
+          onClick: () => undo.mutate(done),
         }),
       onError: (error) => toast.error(errorMessage(error)),
     });
@@ -272,12 +272,12 @@ function TomorrowSection({ tomorrow }: { tomorrow: string }) {
         Tomorrow{' '}
         <span className="section-label-note">
           {formatWeekday(tomorrow)}, {formatMonthDay(tomorrow)}
-          {appointments.isSuccess && booked.length > 0 && ` · ${plural(booked.length, 'cleaning', 'cleanings')}`}
+          {appointments.data !== undefined && booked.length > 0 && ` · ${plural(booked.length, 'cleaning', 'cleanings')}`}
         </span>
       </h2>
       {appointments.isPending && <p className="empty-inline">Loading tomorrow…</p>}
-      {appointments.isError && <ErrorState error={appointments.error} onRetry={() => appointments.refetch()} />}
-      {appointments.isSuccess && (
+      {appointments.isError && appointments.data === undefined && <ErrorState error={appointments.error} onRetry={() => appointments.refetch()} />}
+      {appointments.data !== undefined && (
         <>
           {booked.length === 0 ? (
             <p className="empty-inline">Nothing booked for tomorrow.</p>

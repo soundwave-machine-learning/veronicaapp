@@ -16,7 +16,9 @@ export function ClientsPage() {
   const deferredSearch = useDeferredValue(search.trim());
   const clients = useClients(deferredSearch);
   const removed = useClients('', true);
-  const restore = useChange(api.restoreClient);
+  const restore = useChange((removedClient: { id: number; revision: number }) =>
+    api.restoreClient(removedClient.id, { expectedRevision: removedClient.revision }),
+  );
 
   return (
     <div className="page page-clients">
@@ -46,8 +48,8 @@ export function ClientsPage() {
       <p className="muted search-help">Search by name, phone number or address.</p>
 
       {clients.isPending && <Loading />}
-      {clients.isError && <ErrorState error={clients.error} onRetry={() => clients.refetch()} />}
-      {clients.isSuccess &&
+      {clients.isError && clients.data === undefined && <ErrorState error={clients.error} onRetry={() => clients.refetch()} />}
+      {clients.data !== undefined &&
         (clients.data.length === 0 ? (
           deferredSearch ? (
             <EmptyState title={`No clients match “${deferredSearch}”.`}>
@@ -108,7 +110,7 @@ export function ClientsPage() {
                     className="btn btn-secondary btn-small"
                     disabled={restore.isPending}
                     onClick={() =>
-                      restore.mutate(client.id, {
+                      restore.mutate(client, {
                         onSuccess: (c) => toast.success(`${c.name} is back in your client list.`),
                         onError: (error) => toast.error(errorMessage(error)),
                       })

@@ -109,7 +109,7 @@ export function CalendarPage() {
         </div>
       </header>
 
-      {appointments.isError && <ErrorState error={appointments.error} onRetry={() => appointments.refetch()} />}
+      {appointments.isError && appointments.data === undefined && <ErrorState error={appointments.error} onRetry={() => appointments.refetch()} />}
 
       {view === 'month' ? (
         <div className="calendar-layout">
@@ -165,7 +165,7 @@ export function CalendarPage() {
         </div>
       ) : (
         <>
-        {appointments.isSuccess && (
+        {appointments.data !== undefined && (
           <p className="week-summary">
             {weekSummary.total === 0
               ? 'No cleanings booked this week.'

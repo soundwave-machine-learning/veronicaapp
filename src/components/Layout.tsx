@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Icon, type IconName } from './Icon';
 import { useQuickAdd } from './QuickAdd';
+import { ConnectionStatus } from './ConnectionStatus';
 
 const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Today', icon: 'today' },
@@ -43,6 +44,7 @@ export function Layout() {
       </header>
 
       <main id="main" className="main" tabIndex={-1}>
+        <ConnectionStatus />
         <Outlet />
       </main>
 

@@ -92,8 +92,8 @@ export function MoneyPage() {
       </h2>
 
       {report.isPending && <Loading />}
-      {report.isError && <ErrorState error={report.error} onRetry={() => report.refetch()} />}
-      {report.isSuccess && <MoneyReport summary={report.data.summary} lines={report.data.lines} period={period} />}
+      {report.isError && report.data === undefined && <ErrorState error={report.error} onRetry={() => report.refetch()} />}
+      {report.data !== undefined && <MoneyReport summary={report.data.summary} lines={report.data.lines} period={period} />}
 
       <div className="button-row money-actions no-print">
         <a className="btn btn-secondary btn-large" href={financeCsvUrl(period, date)} download>

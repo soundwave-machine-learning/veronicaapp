@@ -43,3 +43,20 @@ export function FormError({ message }: { message?: string | null }) {
     </p>
   );
 }
+
+/**
+ * Another device saved this record first (Sprint-06). Nothing from this form was saved. Load Latest fills
+ * the form with what was saved there, so the owner can look and make their change again on top of it.
+ */
+export function StaleNotice({ onLoadLatest }: { onLoadLatest: () => void }) {
+  return (
+    <div className="stale-notice" role="alert">
+      <p>
+        <strong>This was changed on another device.</strong> Your changes were not saved.
+      </p>
+      <button type="button" className="btn btn-secondary" onClick={onLoadLatest}>
+        Load Latest
+      </button>
+    </div>
+  );
+}

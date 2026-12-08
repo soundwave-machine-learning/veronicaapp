@@ -1,35 +1,29 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from './api';
+import { api, isStale } from './api';
 import { todayISO } from '../shared/dates';
 import type { Period } from '../shared/finance';
-import { dateInZone, isValidTimeZone } from '../shared/businessTime';
-
-/** Today's date, updated automatically if the app stays open past midnight. */
-export function useToday(): string {
-  const [today, setToday] = useState(todayISO);
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      const now = todayISO();
-      setToday((previous) => (previous === now ? previous : now));
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return today;
-}
+import { businessDates, isValidTimeZone } from '../shared/businessTime';
 
 /**
- * Today's date on the BUSINESS calendar (the server's time zone), for business records such as the day a
- * payment was received. Falls back to this device's date until the zone is known. Updated past midnight.
+ * The business calendar from the server (SUP-3): the business time zone and whether the owner chose it.
+ * The signed-in app waits for it before drawing any screen (AuthGate), so dates never flash.
  */
-export function useBusinessToday(): string {
-  const zone = useQuery({ queryKey: ['time'], queryFn: api.time, staleTime: Infinity });
-  const timeZone = zone.data && isValidTimeZone(zone.data.timeZone) ? zone.data.timeZone : null;
-  const compute = () => (timeZone ? dateInZone(Date.now(), timeZone) : todayISO());
+export const useBusinessTime = () => useQuery({ queryKey: ['time'], queryFn: api.time, staleTime: 60_000 });
+
+/**
+ * Today's date on the BUSINESS calendar: the same on every device at the same moment, wherever the device
+ * is and whatever its own clock zone (one shared rule, `businessDates`, also used by the server).
+ * Updated automatically if the app stays open past midnight.
+ */
+export function useToday(): string {
+  const time = useBusinessTime();
+  const timeZone = time.data && isValidTimeZone(time.data.timeZone) ? time.data.timeZone : null;
+  const compute = () => (timeZone ? businessDates(timeZone).today : todayISO());
   const [today, setToday] = useState(compute);
   useEffect(() => {
     const update = () => {
-      const now = timeZone ? dateInZone(Date.now(), timeZone) : todayISO();
+      const now = timeZone ? businessDates(timeZone).today : todayISO();
       setToday((previous) => (previous === now ? previous : now));
     };
     update();
@@ -38,6 +32,9 @@ export function useBusinessToday(): string {
   }, [timeZone]);
   return today;
 }
+
+/** Same as useToday (kept for the Sprint-03 payment screens). */
+export const useBusinessToday = useToday;
 
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: api.settings });
 
@@ -67,11 +64,17 @@ export const useClient = (id: number) =>
 /**
  * A change to the business data. Afterwards every screen reloads its data,
  * so Today, the Calendar and client histories are always in step.
+ * Changes are never retried automatically (TanStack default); a retry is the owner's own tap, and the
+ * request id makes that safe.
  */
 export function useChange<TInput, TResult>(fn: (input: TInput) => Promise<TResult>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: fn,
     onSuccess: () => queryClient.invalidateQueries(),
+    // Another device changed it first: nothing was saved, so show everyone the latest version.
+    onError: (error) => {
+      if (isStale(error)) void queryClient.invalidateQueries();
+    },
   });
 }
