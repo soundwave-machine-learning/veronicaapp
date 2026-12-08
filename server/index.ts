@@ -68,17 +68,21 @@ const onListening = (error?: Error) => {
 const server = host === undefined ? app.listen(port, onListening) : app.listen(port, host, onListening);
 
 // The host sends SIGTERM before a restart or redeploy: finish, close the database cleanly, exit.
+// The two log lines are the evidence, in the host's logs, that a stop was graceful (RELEASE-RC SUP-4).
 let stopping = false;
-function shutdown() {
+function shutdown(signal: NodeJS.Signals) {
   if (stopping) return;
   stopping = true;
+  console.log(`Veronica is stopping (${signal}): finishing open requests.`);
   server.close(() => {
     db.close();
+    console.log('Veronica stopped cleanly. The database is closed.');
     process.exit(0);
   });
   server.closeIdleConnections();
   setTimeout(() => {
     db.close();
+    console.log('Veronica stopped after waiting 5 seconds for open connections. The database is closed.');
     process.exit(0);
   }, 5000).unref();
 }

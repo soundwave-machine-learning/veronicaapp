@@ -210,6 +210,8 @@ INFLIGHT_CODE=$(cat "${WORK}/inflight.code" 2>/dev/null)
 check "SIGTERM to the top-level process stops the server gracefully, exit 0" "exit ${code} in ${STOP_SECONDS} s" test "$code" = 0
 check "Shutdown is timely (well inside Render's 30 s grace period)" "${STOP_SECONDS} s" awk -v t="${STOP_SECONDS:-99}" 'BEGIN{exit !(t < 10)}'
 check "Port is released after shutdown" "" wait_port_free
+check "The log shows the graceful stop (what Render's logs will show)" "$(grep -E 'is stopping|stopped' "$LOG" | tr '
+' ' ')"   bash -c "grep -qF 'Veronica is stopping (SIGTERM)' '$LOG' && grep -qE 'Veronica stopped (cleanly|after waiting)' '$LOG'"
 check "No Veronica process left behind (no orphan)" "$(veronica_pids | tr '\n' ' ')" bash -c '[ -z "$(pgrep -f "dist/server/(scripts/start|server/index)\.js")" ]'
 check "Database closed cleanly (no leftover write-ahead log)" "" test ! -s "${DB}-wal"
 check "Database integrity after the graceful shutdown" "PRAGMA integrity_check" test "$(node -e '
