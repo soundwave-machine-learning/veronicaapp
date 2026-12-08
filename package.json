@@ -23,6 +23,7 @@
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
     "backup": "node dist/server/scripts/backup.js",
     "seed:demo": "tsx scripts/seed-demo.ts",
+    "perf": "tsx scripts/perf-baseline.ts",
     "restore": "node dist/server/scripts/restore.js"
   },
   "dependencies": {

@@ -13,7 +13,7 @@ Adding a cleaning takes three fields: **Client name → Date → Time → Add to
 
 Veronica is **not** a CRM, an accounting system or a marketing tool. See [AGENTS.md](AGENTS.md) for the principles that keep it simple.
 
-**Quick links:** [Getting started (for the owner)](docs/INSTALL_AND_START.md) · [Production deployment](#production-deployment-render) · [First-time setup](#first-time-setup) · [Backing up](#backing-up-veronica) · [Restoring](#restoring-veronica) · [Updating](#updating-veronica) · [Moving to a new owner](#moving-veronica-to-a-new-owner)
+**Quick links:** [Getting started (for the owner)](docs/INSTALL_AND_START.md) · [User guide (for the owner)](docs/USER_GUIDE.md) · [Production deployment](#production-deployment-render) · [First-time setup](#first-time-setup) · [Backing up](#backing-up-veronica) · [Restoring](#restoring-veronica) · [Updating](#updating-veronica) · [Moving to a new owner](#moving-veronica-to-a-new-owner)
 
 ---
 
@@ -64,7 +64,7 @@ src/             The web app (React)
 public/          PWA manifest, service worker, icons
 scripts/         backup.ts, restore.ts, seed-demo.ts, make-icons.mjs
 tests/           Unit tests (tests/unit) and API tests (tests/api)
-docs/            INSTALL_AND_START.md: the owner's getting-started guide
+docs/            INSTALL_AND_START.md: the owner's getting-started guide; USER_GUIDE.md: daily use
 e2e/             Browser tests for every required workflow, sign-in, first run and screen size
 render.yaml      Render hosting configuration (the production host)
 Dockerfile       Optional: run Veronica in Docker on any other host
@@ -115,10 +115,12 @@ npm start
 ```bash
 npm run check       # lint + type check + unit/API tests + production build
 npm run test:e2e    # builds, then runs the browser tests against the real production server
+npm run perf -- perf-results   # optional: timing baseline on fictional 1,000- and 10,000-cleaning databases (run npm run build first)
 ```
 
 - **Unit and API tests** (Vitest + Supertest) cover appointment creation, client matching, conflict detection, repeating dates, status, payment, message templates, validation, password protection, security headers, unsafe input, persistence across restarts, and backup/restore round trips.
-- **Browser tests** (Playwright) start the production build with a password, on brand-new databases. They cover sign-in (wrong/right password, refresh, direct links, sign out), first-time setup on an empty database, and all 14 required workflows. They also check phone/text/maps links, confirmations, the phone layout, the absence of sideways scrolling at 1440/1024/768/390/320 px, and installability.
+- **Browser tests** (Playwright) start the production build with a password, on brand-new databases. They cover sign-in (wrong/right password, refresh, direct links, sign out), first-time setup on an empty database, and all 14 required workflows. They also check phone/text/maps links, confirmations, the phone layout, the absence of sideways scrolling at 1440/1024/768/390/320 px, and installability. An accessibility sweep of every screen at 1440 and 390 px checks accessible names, visible keyboard focus, 44 px touch targets, text contrast and keyboard-only booking. A control test proves the sweep catches planted defects. This is evidence for those checks, not a formal WCAG conformance claim.
+- **Integration tests** (`tests/api/integration.test.ts`) call every API route signed out, upgrade databases through every schema version, restore backups made by every schema version, and run a backup → restore → restart round trip.
 
 ### Automatic checks on GitHub (CI)
 

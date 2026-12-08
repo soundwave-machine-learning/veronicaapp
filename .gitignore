@@ -44,3 +44,6 @@ coverage/
 .vscode/
 .idea/
 *.log
+
+# Performance baseline output (npm run perf)
+perf-results/

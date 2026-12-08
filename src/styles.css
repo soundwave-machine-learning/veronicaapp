@@ -170,6 +170,10 @@ code {
   color: var(--primary);
   text-decoration: none;
   margin-right: auto;
+  /* Sprint-08 accessibility sweep: the home link is a touch target too (44 px rule). */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 .brand-large {

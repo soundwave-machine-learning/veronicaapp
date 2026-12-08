@@ -12,7 +12,7 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DB } from './db.js';
+import { MIGRATIONS, type DB } from './db.js';
 
 export const BACKUP_TABLES = ['settings', 'clients', 'series', 'appointments', 'payment_events'] as const;
 /** Tables added after v1.0. Backups made before them simply have none (restored as empty). */
@@ -96,6 +96,7 @@ export function readBackupFile(file: string): BackupData {
     }
     return validate(data);
   } catch (error) {
+    if ((error as Error).message.startsWith('This backup was made by a newer version')) throw error;
     throw new Error(`That file is not a Veronica backup (${(error as Error).message}).`, { cause: error });
   } finally {
     source.close();
@@ -105,6 +106,14 @@ export function readBackupFile(file: string): BackupData {
 function validate(value: unknown): BackupData {
   const data = value as Partial<BackupData>;
   if (!data || data.app !== 'veronica') throw new Error('That file is not a Veronica backup.');
+  // Like the database guard in db.ts: a backup from a newer version may hold data this version does not
+  // know about, and restoring it here would silently drop that data. Refuse instead (Sprint-08 I08-4).
+  if (typeof data.schemaVersion === 'number' && data.schemaVersion > MIGRATIONS.length) {
+    throw new Error(
+      `This backup was made by a newer version of Veronica (schema ${data.schemaVersion}, this version knows ${MIGRATIONS.length}). ` +
+        'Restore it with the newer version instead. Nothing was changed.',
+    );
+  }
   for (const table of BACKUP_TABLES) {
     if (data[table] === undefined && OPTIONAL_TABLES.includes(table)) data[table] = [];
     if (!Array.isArray(data[table])) throw new Error(`The backup is missing its ${table}.`);
@@ -131,7 +140,7 @@ export function restoreData(db: DB, data: BackupData): Record<Table, number> {
     for (const table of BACKUP_TABLES) {
       const known = columnsOf(table);
       for (const row of data[table] ?? []) {
-        // Only copy columns this version knows about (older/newer backups still load).
+        // Only copy columns this version knows about (older backups load; newer ones are refused in validate).
         const columns = Object.keys(row).filter((column) => known.has(column));
         const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`;
         db.prepare(sql).run(...columns.map((column) => row[column] as never));
