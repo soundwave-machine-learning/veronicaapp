@@ -280,10 +280,12 @@ test('SUP-3 / SY06-1: the business time zone is chosen in Settings; an untouched
   await expect(phone.page.getByLabel('Business name')).toHaveValue('Sync Sparkle Fiction', { timeout: 25_000 });
   await expect(phone.page.getByLabel('Business time zone')).toHaveValue('Pacific/Honolulu');
 
-  // Put the test server's zone back for the files that follow.
-  await zone.selectOption(before.timeZone);
-  await desktop.page.getByRole('button', { name: 'Save Settings' }).click();
-  await expect(desktop.page.getByText('Settings saved.').last()).toBeVisible();
+  // Clean-up: put the test server's zone back for the files that follow. Through the API (as in
+  // 3-sprint-01), not the Settings list: the list offers the short list of US zones plus the zone the form
+  // starts on, so a server zone that is not on the short list (UTC on the CI runners) is no longer offered
+  // once another zone is saved (RC-CI; recorded as a known limitation, not changed at RC).
+  const current = await (await desktop.page.request.get('/api/settings')).json();
+  expect((await desktop.page.request.put('/api/settings', { data: { ...current, timeZone: before.timeZone } })).status()).toBe(200);
   expect((await (await desktop.page.request.get('/api/time')).json()).timeZone).toBe(before.timeZone);
   await desktop.context.close();
   await phone.context.close();

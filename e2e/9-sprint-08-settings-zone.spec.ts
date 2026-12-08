@@ -42,3 +42,33 @@ test('I08 guard: saving Settings on a device in another zone does not silently c
   expect((await (await page.request.get('/api/time')).json()).timeZone).toBe('America/Denver');
   await context.close();
 });
+
+// RC-CI: GitHub Actions runners use UTC, which is not on the Settings short list; the local gate runs in a
+// US zone that is. This reproduces the CI condition on any machine: a server zone that is not on the list is
+// shown on Settings, and saving another setting keeps it (never silently the first zone on the list).
+test.describe('RC-CI: a server zone that is not on the short list (UTC)', () => {
+  let utcServer: OwnServer;
+  test.beforeAll(async () => {
+    utcServer = await startOwnServer(3996, { TZ: 'UTC' });
+  });
+  test.afterAll(async () => utcServer?.stop());
+
+  test('Settings shows it, and saving another setting keeps it', async ({ browser }) => {
+    const context = await browser.newContext({ baseURL: utcServer.base, timezoneId: 'America/Chicago', serviceWorkers: 'block' });
+    const page = await context.newPage();
+    expect((await page.request.post('/api/login', { data: { password: E2E_PASSWORD } })).status()).toBe(200);
+    const before = await (await page.request.get('/api/time')).json();
+    expect(before).toMatchObject({ chosen: false });
+    expect(['UTC', 'Etc/UTC']).toContain(before.timeZone);
+
+    await page.goto('/settings');
+    const zone = page.locator('[data-field="settings-timeZone"]');
+    await expect(zone).toHaveValue(before.timeZone);
+    await page.getByLabel('Owner name').fill('Casey Example');
+    await page.getByRole('button', { name: 'Save Settings' }).click();
+    await expect(page.getByRole('status')).toContainText(/saved/i);
+    expect((await (await page.request.get('/api/settings')).json()).ownerName).toBe('Casey Example');
+    expect((await (await page.request.get('/api/time')).json()).timeZone).toBe(before.timeZone);
+    await context.close();
+  });
+});
