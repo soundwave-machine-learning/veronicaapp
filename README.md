@@ -421,6 +421,8 @@ Off by default. The owner can turn it on in **Settings → Offline schedule on t
 
 **Settings → Scheduling → Business time zone** decides what *Today* and *Tomorrow* mean for the business on every phone and computer, wherever it is. A phone in Tokyo and a laptop in Denver show the same Today. One shared rule (`businessDates` in `shared/businessTime.ts`) is used by the server (repeat horizons, money summaries, payment dates, the backup file name) and by every browser. Until a zone is chosen, the server's `TZ` is used, exactly as before. The signed-in app waits for the zone before showing any screen, so dates never flash.
 
+The list shows the common US zones and UTC first, then **Other time zones**: every zone the browser knows, plus any zone the screen is using (the saved zone or the server's, even an alias such as `US/Arizona`). So a valid zone never disappears from the list because another one was selected or saved, and saving Settings never switches the zone shown.
+
 ## Security and privacy
 
 - **One password** (`APP_PASSWORD`) protects everything. Every API route with customer data returns *401* without a valid sign-in (tested). The sign-in cookie is `HttpOnly`, `Secure` (in production), `SameSite=Lax`, lasts one year, and is signed with a random secret plus the password. Changing the password signs every device out. Repeated wrong passwords are slowed down (10 tries per 15 minutes).

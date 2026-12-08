@@ -18,10 +18,13 @@ import { Icon } from '../components/Icon';
 import { ErrorState, Loading } from '../components/States';
 import { useToast } from '../components/Toast';
 import { useBusinessTime, useChange, useSettings, useToday } from '../hooks';
-import { COMMON_TIME_ZONES, systemTimeZone } from '../../shared/businessTime';
+import { supportedTimeZones, systemTimeZone, timeZoneChoices } from '../../shared/businessTime';
 import { InstallSection } from '../pwa/InstallSection';
 import { OfflineSettingsSection, useConfirmDiscardPending } from '../offline/OfflineSettings';
 import { clearOffline } from '../offline/store';
+
+/** Every time zone this browser can list, for the "Other time zones" group (read once). */
+const SUPPORTED_TIME_ZONES = supportedTimeZones();
 
 export function SettingsPage() {
   const settings = useSettings();
@@ -90,9 +93,14 @@ function SettingsForm({ settings }: { settings: Settings }) {
     startFrom(settings);
   }
   const deviceZone = systemTimeZone();
-  const zoneChoices = COMMON_TIME_ZONES.some((z) => z.zone === values.timeZone)
-    ? COMMON_TIME_ZONES
-    : [...COMMON_TIME_ZONES, { zone: values.timeZone, label: values.timeZone.replace(/_/g, ' ') }];
+  // Every zone this screen has used (saved, in use, selected) stays on the list while it is open, even one
+  // the browser does not list (an alias): selecting or saving another zone never makes it unavailable.
+  const [usedZones, setUsedZones] = useState<string[]>([]);
+  const newlyUsed = [startValues.timeZone, values.timeZone, zoneInUse].filter(
+    (zone, index, all) => zone && all.indexOf(zone) === index && !usedZones.includes(zone),
+  );
+  if (newlyUsed.length > 0) setUsedZones([...usedZones, ...newlyUsed]); // adjusting state while rendering, once per new zone
+  const zoneChoices = timeZoneChoices([...usedZones, ...newlyUsed], SUPPORTED_TIME_ZONES);
 
   const set = <K extends keyof typeof values>(field: K, value: (typeof values)[K]) => {
     setValues((v) => ({ ...v, [field]: value }));
@@ -227,11 +235,22 @@ function SettingsForm({ settings }: { settings: Settings }) {
               value={values.timeZone}
               onChange={(event) => set('timeZone', event.target.value)}
             >
-              {zoneChoices.map((choice) => (
-                <option key={choice.zone} value={choice.zone}>
-                  {choice.label}
-                </option>
-              ))}
+              <optgroup label="Common time zones">
+                {zoneChoices.common.map((choice) => (
+                  <option key={choice.zone} value={choice.zone}>
+                    {choice.label}
+                  </option>
+                ))}
+              </optgroup>
+              {zoneChoices.other.length > 0 && (
+                <optgroup label="Other time zones">
+                  {zoneChoices.other.map((choice) => (
+                    <option key={choice.zone} value={choice.zone}>
+                      {choice.label}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           )}
         </Field>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { businessDates, dateInZone, isValidTimeZone, timeInZone } from '../../shared/businessTime';
+import { businessDates, COMMON_TIME_ZONES, dateInZone, isValidTimeZone, supportedTimeZones, timeInZone, timeZoneChoices } from '../../shared/businessTime';
 
 /** Business calendar dates from exact instants (Sprint-03 received dates; used again for SUP-3 in Sprint-06). */
 describe('business time zone helpers', () => {
@@ -58,5 +58,50 @@ describe('businessDates: one Today and Tomorrow for every device (SUP-3)', () =>
     // 1:30 AM happens twice in Denver on Nov 7 2027 (07:30 and 08:30 UTC).
     expect(businessDates('America/Denver', '2027-11-07T07:30:00Z').today).toBe('2027-11-07');
     expect(businessDates('America/Denver', '2027-11-07T08:30:00Z').today).toBe('2027-11-07');
+  });
+});
+
+describe('timeZoneChoices: the Settings time zone list (RC-CI correction)', () => {
+  const zones = (choices: { zone: string }[]) => choices.map((c) => c.zone);
+  const SUPPORTED = ['America/Boise', 'America/Chicago', 'Europe/London', 'Pacific/Honolulu', 'Africa/Abidjan'];
+
+  it('offers UTC on the short list, and every short-list zone is a valid zone', () => {
+    expect(zones(COMMON_TIME_ZONES)).toContain('UTC');
+    for (const { zone } of COMMON_TIME_ZONES) expect(isValidTimeZone(zone)).toBe(true);
+  });
+
+  it('keeps the short list first and unchanged, and lists every other supported zone once, alphabetically', () => {
+    const { common, other } = timeZoneChoices([], SUPPORTED);
+    expect(common).toEqual(COMMON_TIME_ZONES);
+    expect(zones(other)).toEqual(['Africa/Abidjan', 'America/Boise', 'Europe/London']);
+  });
+
+  it('keeps a saved uncommon zone selectable after another zone is selected and saved', () => {
+    // The form started on America/Boise; the owner then picked and saved America/Chicago.
+    const { other } = timeZoneChoices(['America/Boise', 'America/Chicago'], SUPPORTED);
+    expect(zones(other)).toContain('America/Boise');
+    // Even after a reload (nothing remembered), a zone the runtime lists is still offered.
+    expect(zones(timeZoneChoices(['America/Chicago'], SUPPORTED).other)).toContain('America/Boise');
+  });
+
+  it('keeps a remembered zone the runtime does not list (an alias), once, with a readable label', () => {
+    const { other } = timeZoneChoices(['US/Arizona', 'America/Argentina/Buenos_Aires', 'US/Arizona'], []);
+    expect(other).toEqual([
+      { zone: 'America/Argentina/Buenos_Aires', label: 'America/Argentina/Buenos Aires' },
+      { zone: 'US/Arizona', label: 'US/Arizona' },
+    ]);
+  });
+
+  it('always offers the zone shown, so a save never switches it silently (older browsers too)', () => {
+    for (const shown of ['UTC', 'Etc/UTC', 'America/Boise', 'Pacific/Honolulu']) {
+      const { common, other } = timeZoneChoices([shown], []);
+      expect(zones([...common, ...other])).toContain(shown);
+    }
+  });
+
+  it('reads the runtime list without throwing; the result is canonical zone names', () => {
+    const list = supportedTimeZones();
+    expect(Array.isArray(list)).toBe(true);
+    for (const zone of list.slice(0, 50)) expect(isValidTimeZone(zone)).toBe(true);
   });
 });

@@ -65,4 +65,42 @@ export const COMMON_TIME_ZONES: { zone: string; label: string }[] = [
   { zone: 'America/Los_Angeles', label: 'Pacific (Los Angeles)' },
   { zone: 'America/Anchorage', label: 'Alaska (Anchorage)' },
   { zone: 'Pacific/Honolulu', label: 'Hawaii (Honolulu)' },
+  { zone: 'UTC', label: 'UTC (Coordinated Universal Time)' },
 ];
+
+export interface TimeZoneChoice {
+  zone: string;
+  label: string;
+}
+
+/**
+ * Every time zone this runtime can list (canonical IANA names, without aliases such as "US/Arizona" or
+ * "UTC"). Empty where the runtime cannot list them (browsers from before 2022).
+ */
+export function supportedTimeZones(): string[] {
+  const list = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
+  try {
+    return typeof list === 'function' ? list('timeZone') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The Settings list (RC-CI). The short list comes first. "Other" holds, once each and in alphabetical
+ * order, every zone the runtime lists plus every zone the screen has used (`remembered`: the saved zone,
+ * the zone in use, the one selected), so a valid zone never disappears from the list because another one
+ * was selected or saved, and the zone shown is always one of the choices (a save never switches it
+ * silently). Zones the runtime does not list (aliases) stay available while they are remembered.
+ */
+export function timeZoneChoices(remembered: readonly string[], supported: readonly string[] = []): {
+  common: TimeZoneChoice[];
+  other: TimeZoneChoice[];
+} {
+  const isCommon = (zone: string) => COMMON_TIME_ZONES.some((z) => z.zone === zone);
+  const other = [...new Set([...remembered, ...supported])]
+    .filter((zone) => zone && !isCommon(zone))
+    .sort((a, b) => a.localeCompare(b, 'en'))
+    .map((zone) => ({ zone, label: zone.replace(/_/g, ' ') }));
+  return { common: COMMON_TIME_ZONES, other };
+}

@@ -43,32 +43,99 @@ test('I08 guard: saving Settings on a device in another zone does not silently c
   await context.close();
 });
 
-// RC-CI: GitHub Actions runners use UTC, which is not on the Settings short list; the local gate runs in a
-// US zone that is. This reproduces the CI condition on any machine: a server zone that is not on the list is
-// shown on Settings, and saving another setting keeps it (never silently the first zone on the list).
-test.describe('RC-CI: a server zone that is not on the short list (UTC)', () => {
+// RC-CI correction (founder disposition 2026-12-08). Found by GitHub Actions: its runners use UTC, which
+// the Settings list did not offer once another zone was saved; the local gate runs in a zone that is on the
+// short list. This file's own server runs in UTC on every machine, so the checks do not depend on where
+// they run. A valid zone must stay selectable after another one is selected or saved, UTC is offered, and a
+// save never switches the zone shown.
+test.describe('RC-CI: the time zone list keeps every valid zone (server in UTC)', () => {
   let utcServer: OwnServer;
   test.beforeAll(async () => {
     utcServer = await startOwnServer(3996, { TZ: 'UTC' });
   });
   test.afterAll(async () => utcServer?.stop());
 
-  test('Settings shows it, and saving another setting keeps it', async ({ browser }) => {
+  const open = async (browser: import('@playwright/test').Browser) => {
     const context = await browser.newContext({ baseURL: utcServer.base, timezoneId: 'America/Chicago', serviceWorkers: 'block' });
     const page = await context.newPage();
     expect((await page.request.post('/api/login', { data: { password: E2E_PASSWORD } })).status()).toBe(200);
+    return { context, page, zone: page.locator('[data-field="settings-timeZone"]') };
+  };
+  const saveSettings = async (page: import('@playwright/test').Page) => {
+    await page.getByRole('button', { name: 'Save Settings' }).click();
+    await expect(page.getByText('Settings saved.').last()).toBeVisible();
+  };
+  const zoneNow = async (page: import('@playwright/test').Page) => (await (await page.request.get('/api/time')).json()).timeZone;
+
+  test('UTC is offered; after another zone is saved it can be selected and saved again', async ({ browser }) => {
+    const { context, page, zone } = await open(browser);
     const before = await (await page.request.get('/api/time')).json();
-    expect(before).toMatchObject({ chosen: false });
+    expect(before.chosen).toBe(false);
     expect(['UTC', 'Etc/UTC']).toContain(before.timeZone);
 
     await page.goto('/settings');
-    const zone = page.locator('[data-field="settings-timeZone"]');
     await expect(zone).toHaveValue(before.timeZone);
+    await expect(zone.locator('option[value="UTC"]')).toHaveCount(1);
+    // Saving another setting keeps the zone shown (no silent switch).
     await page.getByLabel('Owner name').fill('Casey Example');
-    await page.getByRole('button', { name: 'Save Settings' }).click();
-    await expect(page.getByRole('status')).toContainText(/saved/i);
-    expect((await (await page.request.get('/api/settings')).json()).ownerName).toBe('Casey Example');
-    expect((await (await page.request.get('/api/time')).json()).timeZone).toBe(before.timeZone);
+    await saveSettings(page);
+    expect(await zoneNow(page)).toBe(before.timeZone);
+
+    await zone.selectOption('Pacific/Honolulu');
+    await saveSettings(page);
+    expect(await zoneNow(page)).toBe('Pacific/Honolulu');
+    // The CI failure: the server's zone was no longer offered here.
+    await zone.selectOption(before.timeZone);
+    await saveSettings(page);
+    expect(await (await page.request.get('/api/time')).json()).toMatchObject({ timeZone: before.timeZone, chosen: true });
+
+    // After a reload (nothing remembered), UTC is still offered.
+    await zone.selectOption('Pacific/Honolulu');
+    await saveSettings(page);
+    await page.reload();
+    await expect(zone).toHaveValue('Pacific/Honolulu');
+    await zone.selectOption('UTC');
+    await saveSettings(page);
+    expect(await zoneNow(page)).toBe('UTC');
+    await context.close();
+  });
+
+  test('a saved uncommon zone stays selectable after another is saved, also after a reload', async ({ browser }) => {
+    const { context, page, zone } = await open(browser);
+    const settings = await (await page.request.get('/api/settings')).json();
+    expect((await page.request.put('/api/settings', { data: { ...settings, timeZone: 'America/Boise' } })).status()).toBe(200);
+
+    await page.goto('/settings');
+    await expect(zone).toHaveValue('America/Boise');
+    await zone.selectOption('America/Chicago');
+    await saveSettings(page);
+    expect(await zoneNow(page)).toBe('America/Chicago');
+    await expect(zone.locator('option[value="America/Boise"]')).toHaveCount(1);
+    await page.reload();
+    await expect(zone).toHaveValue('America/Chicago');
+    await zone.selectOption('America/Boise');
+    await saveSettings(page);
+    expect(await zoneNow(page)).toBe('America/Boise');
+    await context.close();
+  });
+
+  test('a saved alias zone is shown, kept by an unrelated save, and stays selectable after another is picked', async ({ browser }) => {
+    const { context, page, zone } = await open(browser);
+    const settings = await (await page.request.get('/api/settings')).json();
+    expect((await page.request.put('/api/settings', { data: { ...settings, timeZone: 'US/Arizona' } })).status()).toBe(200);
+
+    await page.goto('/settings');
+    await expect(zone).toHaveValue('US/Arizona');
+    await page.getByLabel('Owner name').fill('Jordan Example');
+    await saveSettings(page);
+    expect(await zoneNow(page)).toBe('US/Arizona');
+
+    await zone.selectOption('America/Denver');
+    await saveSettings(page);
+    expect(await zoneNow(page)).toBe('America/Denver');
+    await zone.selectOption('US/Arizona');
+    await saveSettings(page);
+    expect(await zoneNow(page)).toBe('US/Arizona');
     await context.close();
   });
 });
