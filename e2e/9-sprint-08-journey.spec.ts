@@ -1,20 +1,26 @@
 /**
  * v1.1 Sprint-08 (I08-1): one business journey across every accepted feature, in two independent sessions
- * (a computer and a phone), on the isolated v1-1 test database. Fixed dates in March 2026 so nothing
- * collides with other files. Fictional data only.
+ * (a computer and a phone). It runs its own short-lived server on a fresh database (e2e/own-server.ts):
+ * the repeat series reaches today, so in the shared v1-1 database it could meet another file's cleaning,
+ * and "no duplicates" is clearest on a database nobody else writes to. Fictional data only.
  */
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
 import { E2E_PASSWORD } from '../playwright.config';
+import { startOwnServer, type OwnServer } from './own-server';
 
 test.describe.configure({ mode: 'serial' });
 
-const BASE = 'http://localhost:3203';
+let server: OwnServer;
+test.beforeAll(async () => {
+  server = await startOwnServer(3993);
+});
+test.afterAll(async () => server?.stop());
 const DAY = '2026-03-03'; // a Tuesday
 const NAME = 'Juniper Journeyfield';
 const NOTE = 'Fictional side gate 9911';
 
 async function device(browser: Browser, kind: 'desktop' | 'phone') {
-  const context = await browser.newContext({ ...(kind === 'desktop' ? { viewport: { width: 1440, height: 900 } } : devices['iPhone 13']), baseURL: BASE });
+  const context = await browser.newContext({ ...(kind === 'desktop' ? { viewport: { width: 1440, height: 900 } } : devices['iPhone 13']), baseURL: server.base });
   const page = await context.newPage();
   expect((await page.request.post('/api/login', { data: { password: E2E_PASSWORD } })).status()).toBe(200);
   return { context, page };

@@ -6,41 +6,18 @@
  * This file runs its own short-lived server on a fresh database (no zone chosen), because Sprint-06 tests
  * choose a zone in the shared v1-1 database. Fictional data only.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { E2E_PASSWORD } from '../playwright.config';
+import { startOwnServer, type OwnServer } from './own-server';
 
-const PORT = 3994;
-const BASE = `http://localhost:${PORT}`;
-let server: ChildProcess;
-let dir = '';
-
+let server: OwnServer;
 test.beforeAll(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-zone-'));
-  server = spawn(process.execPath, [path.resolve('dist/server/server/index.js')], {
-    cwd: dir, // no .env here
-    env: { ...process.env, PORT: String(PORT), LISTEN_HOST: '127.0.0.1', NODE_ENV: 'production', APP_PASSWORD: E2E_PASSWORD, DATABASE_PATH: path.join(dir, 'zone.db'), TZ: 'America/Denver' },
-    stdio: 'ignore',
-  });
-  for (let i = 0; i < 60; i++) {
-    const ok = await fetch(`${BASE}/api/health`).then((r) => r.ok).catch(() => false);
-    if (ok) return;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error('zone test server did not start');
+  server = await startOwnServer(3994, { TZ: 'America/Denver' });
 });
-
-test.afterAll(async () => {
-  server?.kill();
-  await new Promise((r) => setTimeout(r, 300));
-  fs.rmSync(dir, { recursive: true, force: true });
-});
+test.afterAll(async () => server?.stop());
 
 test('I08 guard: saving Settings on a device in another zone does not silently change the business zone', async ({ browser }) => {
-  const context = await browser.newContext({ baseURL: BASE, timezoneId: 'Pacific/Honolulu', serviceWorkers: 'block' });
+  const context = await browser.newContext({ baseURL: server.base, timezoneId: 'Pacific/Honolulu', serviceWorkers: 'block' });
   const page = await context.newPage();
   expect((await page.request.post('/api/login', { data: { password: E2E_PASSWORD } })).status()).toBe(200);
   expect(await (await page.request.get('/api/time')).json()).toMatchObject({ timeZone: 'America/Denver', chosen: false });
