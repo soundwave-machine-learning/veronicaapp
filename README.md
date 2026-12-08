@@ -90,7 +90,18 @@ npm run build     # web app -> dist/client, server -> dist/server
 DATABASE_PATH=/path/on/persistent/disk/veronica.db APP_PASSWORD='a long password' TZ=America/Chicago npm start
 ```
 
-In production (`npm start` sets `NODE_ENV=production`), Veronica **refuses to start** if `DATABASE_PATH` or `APP_PASSWORD` is missing, or if the password is shorter than 8 characters. This is on purpose: it stops the database from being created somewhere that gets wiped, and it keeps customer details from ever being public.
+On Windows (PowerShell), set the variables first, then start:
+
+```powershell
+npm ci --include=dev
+npm run build
+$env:DATABASE_PATH = 'C:\VeronicaData\veronica.db'
+$env:APP_PASSWORD = 'a long password'
+$env:TZ = 'America/Chicago'
+npm start
+```
+
+`npm start` runs `scripts/start.ts`, which switches on production mode (`NODE_ENV=production`) the same way on Windows, Linux and macOS. In production mode Veronica **refuses to start** if `DATABASE_PATH` or `APP_PASSWORD` is missing, or if the password is shorter than 8 characters. This is on purpose: it stops the database from being created somewhere that gets wiped, and it keeps customer details from ever being public.
 
 ## Testing
 
