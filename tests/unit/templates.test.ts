@@ -34,3 +34,18 @@ describe('message templates', () => {
     expect(fillTemplate('Hi {client}, {unknown}', values)).toBe('Hi Maria, {unknown}');
   });
 });
+
+describe('message size (Sprint-04 SC04-4)', () => {
+  it('counts characters and texts like a phone would', async () => {
+    const { messageSize } = await import('../../shared/templates');
+    expect(messageSize('')).toEqual({ characters: 0, parts: 0, unicode: false });
+    expect(messageSize('a'.repeat(160))).toEqual({ characters: 160, parts: 1, unicode: false });
+    expect(messageSize('a'.repeat(161))).toEqual({ characters: 161, parts: 2, unicode: false });
+    // Emoji or curly quotes switch the phone to the Unicode alphabet: 70 per text, 67 per part.
+    expect(messageSize(`Hi Zoë ${'b'.repeat(60)} 😊`)).toMatchObject({ unicode: true, parts: 1 });
+    expect(messageSize('’'.repeat(71))).toEqual({ characters: 71, parts: 2, unicode: true });
+    // { } [ ] ~ | ^ € count double in the basic alphabet.
+    expect(messageSize('{'.repeat(80))).toMatchObject({ unicode: false, parts: 1 });
+    expect(messageSize('{'.repeat(81))).toMatchObject({ unicode: false, parts: 2 });
+  });
+});

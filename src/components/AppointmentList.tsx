@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import type { Appointment } from '../../shared/types';
 import { formatDateShortWithYear, formatTime, formatTimeRange } from '../../shared/dates';
 import { REPEAT_LABELS } from '../../shared/recurrence';
+import { overlappingIds } from '../../shared/conflicts';
 import { PaymentBadge, StatusBadge } from './Badges';
 import { Icon } from './Icon';
 
@@ -23,6 +24,8 @@ export function AppointmentList({
   emptyMessage = 'No cleanings.',
 }: AppointmentListProps) {
   if (!appointments.length) return <p className="empty-inline">{emptyMessage}</p>;
+  // Double bookings (an explicit "Book It Anyway", or a repeat created later) are always shown, never hidden.
+  const overlaps = overlappingIds(appointments);
   return (
     <ul className="appointment-list">
       {appointments.map((appointment) => (
@@ -52,10 +55,20 @@ export function AppointmentList({
               {appointment.id === highlightId && <span className="badge badge-next">Next</span>}
               <StatusBadge status={appointment.status} />
               <PaymentBadge appointment={appointment} />
+              {overlaps.has(appointment.id) && <OverlapBadge />}
             </div>
           </Link>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** "Overlaps another cleaning": two cleanings that are not canceled share some time. */
+export function OverlapBadge() {
+  return (
+    <span className="badge badge-overlap">
+      <Icon name="alert" size={16} /> Overlaps another cleaning
+    </span>
   );
 }

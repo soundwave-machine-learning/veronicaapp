@@ -423,6 +423,11 @@ function QuickAddForm({ options, onDone }: { options: QuickAddOptions; onDone: (
             focusField('time');
           }}
           onBookAnyway={() => submit(true)}
+          onPickTime={(next) => {
+            setTime(next);
+            setConflict(null);
+            focusField('time');
+          }}
         />
       )}
       <FormError message={formError} />

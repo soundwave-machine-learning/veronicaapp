@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Appointment } from '../../shared/types';
-import { formatDateLong, formatDateFriendly, formatDuration, formatTimeRange, formatTime } from '../../shared/dates';
+import { addDays, formatDateLong, formatDateFriendly, formatDuration, formatTimeRange, formatTime } from '../../shared/dates';
+import { overlappingIds } from '../../shared/conflicts';
 import { REPEAT_LABELS } from '../../shared/recurrence';
 import { formatPrice } from '../../shared/validation';
 import { api, ApiError, errorMessage, newRequestId } from '../api';
 import { AppointmentFormDialog } from '../components/AppointmentForm';
+import { OverlapBadge } from '../components/AppointmentList';
 import { PaymentBadge, StatusBadge } from '../components/Badges';
 import { useConfirm } from '../components/Confirm';
 import { ContactActions } from '../components/ContactActions';
@@ -13,7 +15,7 @@ import { Icon } from '../components/Icon';
 import { PaymentDateDialog, PaymentHistory, receivedDateLabel } from '../components/Payment';
 import { ErrorState, Loading } from '../components/States';
 import { useToast } from '../components/Toast';
-import { useAppointment, useBusinessToday, useChange, useToday } from '../hooks';
+import { useAppointment, useAppointments, useBusinessToday, useChange, useToday } from '../hooks';
 
 /** Everything about one cleaning, with large buttons for every action. */
 export function AppointmentPage() {
@@ -47,6 +49,9 @@ function AppointmentDetails({ appointment }: { appointment: Appointment }) {
   const confirm = useConfirm();
   const [form, setForm] = useState<'edit' | 'reschedule' | null>(null);
   const [paymentDialog, setPaymentDialog] = useState<'mark' | 'change' | null>(null);
+  // Neighbouring days too, so a cleaning running past midnight still counts.
+  const sameDays = useAppointments(addDays(appointment.date, -1), addDays(appointment.date, 1));
+  const overlapsOther = overlappingIds(sameDays.data ?? []).has(appointment.id) && appointment.status !== 'canceled';
 
   const status = useChange((input: { status: Appointment['status']; allowConflict?: boolean }) =>
     api.setStatus(appointment.id, input.status, input.allowConflict),
@@ -164,6 +169,7 @@ function AppointmentDetails({ appointment }: { appointment: Appointment }) {
         <div className="badge-row">
           <StatusBadge status={appointment.status} />
           <PaymentBadge appointment={appointment} />
+          {overlapsOther && <OverlapBadge />}
           {appointment.series && (
             <span className="badge badge-repeat">
               <Icon name="repeat" size={16} />

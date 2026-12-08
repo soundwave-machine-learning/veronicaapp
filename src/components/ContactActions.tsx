@@ -85,6 +85,26 @@ export function ContactActions({
           })}
         </div>
       )}
+      {phone && (actions.includes('text') || actions.includes('onMyWay')) && (
+        <details className="message-preview">
+          <summary>See the messages before sending</summary>
+          <p className="muted">Text and On My Way open your messaging app with this filled in. Nothing is sent until you press Send.</p>
+          <dl className="message-preview-list">
+            {actions.includes('text') && (
+              <div>
+                <dt>{textLabel}</dt>
+                <dd>{reminder}</dd>
+              </div>
+            )}
+            {actions.includes('onMyWay') && (
+              <div>
+                <dt>On My Way</dt>
+                <dd>{onMyWay}</dd>
+              </div>
+            )}
+          </dl>
+        </details>
+      )}
       {(needsPhone || needsAddress) && (
         <p className="missing-info">
           {needsPhone && needsAddress

@@ -356,6 +356,11 @@ It never has addresses, phone numbers, client notes, preferences or cleaning not
 
 Each cleaning blocks out its length. The length defaults to Settings → *How long a cleaning usually takes* (initially 2 hours) and can be changed per cleaning in Edit. If a new or moved cleaning overlaps another one, Veronica shows *"You already have a cleaning scheduled around this time."* along with the other cleaning, and offers **Change Time**. It never double-books silently. The owner can still choose **Book It Anyway** on purpose. Canceled cleanings never count, and back-to-back cleanings (one ends at 12:00, the next starts at 12:00) are fine.
 
+- **Free times offered.** When the time is taken, Veronica lists up to three free start times on that day at the same length, for example *Use 2:00 PM*. Later times come first, then earlier ones, on the 15-minute grid between 6:00 AM and 9:00 PM. They are worked out only from cleanings already booked. For a repeating cleaning, a time is offered only if it is free on every repeat that was checked. Picking one fills in the time, and you still press Add to Schedule. If nothing fits, none is offered.
+- **No double booking from two screens.** The check and the save happen together in one database transaction. If the phone and the laptop book the same time at the same moment, one is saved and the other gets the warning.
+- **Double bookings stay visible.** A cleaning that overlaps another one is marked **Overlaps another cleaning** everywhere it is listed: the Today schedule, Tomorrow, the Calendar and the cleaning page. That covers one booked with *Book It Anyway*, or a repeat added later as the calendar fills in further ahead.
+- **Moving "this and all later" repeats.** Completed, canceled and paid-in-advance cleanings stay where they are, and Veronica never adds a second visit for that client on those days.
+
 ## How phone calls, texts and directions work
 
 Veronica does **not** send texts or place calls itself, and it uses no paid SMS or maps service. It opens the phone's own apps with everything filled in, and the user presses **Send** or **Call**.
@@ -364,8 +369,13 @@ Veronica does **not** send texts or place calls itself, and it uses no paid SMS 
 - **Text Customer:** an `sms:` link with the client's number and the reminder template filled in. **On My Way** works the same way with the On My Way template. iPhones and iPads get `sms:NUMBER&body=MESSAGE`, and Android and other devices get `sms:NUMBER?body=MESSAGE`. The message is URL-encoded. The placeholders `{client}` (the client's first name), `{date}` (e.g. "Tuesday, September 29"), `{time}` (e.g. "10:00 AM") and `{business}` are filled in before the link opens.
 - **Directions:** iPhones open Apple Maps (`https://maps.apple.com/?daddr=ADDRESS`). Everything else opens Google Maps (`https://www.google.com/maps/dir/?api=1&destination=ADDRESS`), which opens the Maps app on Android and the website on a computer. The address is URL-encoded, and no API key is needed.
 - If a client has no phone number or address, those buttons are hidden, and a short note with an "Add" link appears instead.
+- **See the messages before sending** (under the buttons) shows the exact reminder and On My Way text that will open in the messaging app. Settings shows how long each template is and whether it may arrive as more than one text. Emoji and some accented letters make each text shorter. Client notes and cleaning preferences are never put in messages.
 
 On a laptop, the Call and Text links open whatever the computer uses for calls and messages (for example FaceTime/Messages on a Mac, or Phone Link on Windows), or they may do nothing. That is expected. These actions are mainly for the phone.
+
+## Week plan and printed schedule
+
+The Calendar's **Week** view shows how many cleanings are booked that week and their total booked time (cleaning time only, never driving time). **Print Schedule** prints the week as a simple table: day, time, client, address and status. Client notes, preferences and cleaning notes are never printed.
 
 ## Installing on a phone or computer (PWA)
 

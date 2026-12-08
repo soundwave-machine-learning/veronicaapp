@@ -9,13 +9,18 @@ import {
   formatTime,
   formatWeekRange,
   formatDateShort,
+  formatDateShortWithYear,
+  formatDuration,
   formatMonthDay,
+  formatTimeRange,
   formatWeekday,
   isValidDate,
   monthGrid,
   weekDays,
 } from '../../shared/dates';
-import { AppointmentList } from '../components/AppointmentList';
+import { AppointmentList, OverlapBadge } from '../components/AppointmentList';
+import { overlappingIds } from '../../shared/conflicts';
+import { summarizeDay } from '../../shared/daySummary';
 import { Icon } from '../components/Icon';
 import { useQuickAdd } from '../components/QuickAdd';
 import { ErrorState, Loading } from '../components/States';
@@ -61,6 +66,12 @@ export function CalendarPage() {
     go({ date: view === 'month' ? addMonths(selected, direction) : addDays(selected, 7 * direction) });
 
   const title = view === 'month' ? formatMonthYear(selected) : formatWeekRange(selected);
+  const weekList = useMemo(
+    () => (view === 'week' ? (appointments.data ?? []).filter((a) => a.date >= days[0] && a.date <= days[6]) : []),
+    [appointments.data, days, view],
+  );
+  const weekSummary = summarizeDay(weekList);
+  const overlaps = useMemo(() => overlappingIds(appointments.data ?? []), [appointments.data]);
 
   return (
     <div className="page page-calendar">
@@ -82,6 +93,11 @@ export function CalendarPage() {
               <Icon name="forward" />
             </button>
           </div>
+          {view === 'week' && (
+            <button type="button" className="btn btn-secondary" onClick={() => window.print()}>
+              Print Schedule
+            </button>
+          )}
           <div className="segmented" role="group" aria-label="Calendar view">
             <button type="button" aria-pressed={view === 'month'} onClick={() => go({ view: 'month' })}>
               Month
@@ -148,6 +164,16 @@ export function CalendarPage() {
           </section>
         </div>
       ) : (
+        <>
+        {appointments.isSuccess && (
+          <p className="week-summary">
+            {weekSummary.total === 0
+              ? 'No cleanings booked this week.'
+              : `${weekSummary.total} ${weekSummary.total === 1 ? 'cleaning' : 'cleanings'} this week · ${formatDuration(weekSummary.bookedMinutes)} booked`}
+            {weekSummary.total > 0 && <span className="muted"> (cleaning time only, no driving time)</span>}
+          </p>
+        )}
+        <PrintableWeek title={title} appointments={weekList} />
         <div className="week-grid">
           {appointments.isPending && <Loading />}
           {days.map((date) => {
@@ -172,6 +198,7 @@ export function CalendarPage() {
                               {appointment.status === 'completed' ? 'Completed' : 'Canceled'}
                             </span>
                           )}
+                          {overlaps.has(appointment.id) && <OverlapBadge />}
                         </Link>
                       </li>
                     ))}
@@ -187,8 +214,49 @@ export function CalendarPage() {
             );
           })}
         </div>
+        </>
       )}
     </div>
+  );
+}
+
+/**
+ * The week as a plain table, shown only when printing (Print Schedule). Time, length, client and address only:
+ * client notes, preferences (gate codes, keys) and cleaning notes are never printed.
+ */
+function PrintableWeek({ title, appointments }: { title: string; appointments: Appointment[] }) {
+  const rows = appointments.filter((a) => a.status !== 'canceled');
+  return (
+    <section className="print-only print-schedule" aria-hidden="true">
+      <h2>Schedule: {title}</h2>
+      {rows.length === 0 ? (
+        <p>No cleanings booked.</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Day</th>
+              <th>Time</th>
+              <th>Client</th>
+              <th>Address</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((a) => (
+              <tr key={a.id}>
+                <td>{formatDateShortWithYear(a.date)}</td>
+                <td>{formatTimeRange(a.time, a.durationMinutes)}</td>
+                <td>{a.client.name}</td>
+                <td>{a.client.address ?? ''}</td>
+                <td>{a.status === 'completed' ? 'Completed' : 'Scheduled'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p>Booked cleaning time only; driving time is not included.</p>
+    </section>
   );
 }
 

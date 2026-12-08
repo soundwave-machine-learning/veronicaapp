@@ -7,6 +7,7 @@ import {
   DEFAULT_ON_MY_WAY_TEMPLATE,
   DEFAULT_REMINDER_TEMPLATE,
   fillTemplate,
+  messageSize,
 } from '../../shared/templates';
 import { checkName, checkPhone, checkTemplate } from '../../shared/validation';
 import { api, ApiError, errorMessage } from '../api';
@@ -188,6 +189,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         </Field>
         <p className="preview">
           <span className="preview-label">Example:</span> {fillTemplate(values.reminderTemplate, example)}
+          <MessageSizeNote text={fillTemplate(values.reminderTemplate, example)} />
         </p>
         <button type="button" className="btn btn-quiet btn-small" onClick={() => set('reminderTemplate', DEFAULT_REMINDER_TEMPLATE)}>
           Use the original wording
@@ -207,6 +209,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         </Field>
         <p className="preview">
           <span className="preview-label">Example:</span> {fillTemplate(values.onMyWayTemplate, example)}
+          <MessageSizeNote text={fillTemplate(values.onMyWayTemplate, example)} />
         </p>
         <button type="button" className="btn btn-quiet btn-small" onClick={() => set('onMyWayTemplate', DEFAULT_ON_MY_WAY_TEMPLATE)}>
           Use the original wording
@@ -220,6 +223,19 @@ function SettingsForm({ settings }: { settings: Settings }) {
         </button>
       </div>
     </form>
+  );
+}
+
+/** "About 120 characters, 1 text" so the owner can keep reminders short. */
+function MessageSizeNote({ text }: { text: string }) {
+  const size = messageSize(text);
+  if (!size.parts) return null;
+  return (
+    <span className="preview-size">
+      {' '}
+      ({size.characters} characters{size.parts > 1 ? `, may arrive as ${size.parts} texts` : ', 1 text'}
+      {size.unicode ? '; emoji or special characters make texts shorter' : ''})
+    </span>
   );
 }
 

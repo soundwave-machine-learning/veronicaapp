@@ -2317,16 +2317,16 @@ select.input {
   max-width: 100%;
 }
 
-.money-controls .segmented button {
-  flex: 1 1 0;
-  min-width: 0;
-  padding-inline: 10px;
-}
-
 @media (max-width: 480px) {
   .money-controls,
   .money-controls .segmented {
     width: 100%;
+  }
+
+  .money-controls .segmented button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 10px;
   }
 }
 
@@ -2383,5 +2383,87 @@ select.input {
   .page-money a {
     color: inherit;
     text-decoration: none;
+  }
+}
+
+/* v1.1 Sprint-04: double bookings are always visible; free-time suggestions */
+.badge-overlap {
+  background: #fff4e5;
+  color: #7a4100;
+  border: 1px solid #e0a35a;
+}
+
+.conflict-suggestions {
+  display: grid;
+  gap: 8px;
+}
+
+.preview-size {
+  color: var(--text-muted);
+  font-size: 0.95rem;
+}
+
+.message-preview {
+  margin-top: 10px;
+}
+
+.message-preview summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.message-preview-list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.message-preview-list dt {
+  font-weight: 700;
+}
+
+.message-preview-list dd {
+  margin: 2px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.week-summary {
+  margin: 4px 0 16px;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  .print-only {
+    display: block !important;
+  }
+
+  .page-calendar .week-grid,
+  .page-calendar .calendar-controls,
+  .page-calendar .week-summary {
+    display: none !important;
+  }
+
+  .print-schedule table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11pt;
+  }
+
+  .print-schedule th,
+  .print-schedule td {
+    border: 1px solid #999;
+    padding: 4px 6px;
+    text-align: left;
+    vertical-align: top;
   }
 }

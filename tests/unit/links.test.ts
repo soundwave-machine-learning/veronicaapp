@@ -33,3 +33,25 @@ describe('phone and map links', () => {
     expect(detectPlatform('Mozilla/5.0 (Linux; Android 14)')).toBe('other');
   });
 });
+
+describe('text links keep every character (Sprint-04 SC04-4)', () => {
+  it('encodes Unicode, emoji and punctuation once, on iPhone and Android', async () => {
+    const { smsHref } = await import('../../shared/links');
+    const body = "Hi Zoë & José — see you at 9:00 AM? 50% off #1 😊 'quote' \"double\" + new\nline";
+    for (const platform of ['ios', 'other'] as const) {
+      const href = smsHref('555-010-0140', body, platform)!;
+      const marker = platform === 'ios' ? '&body=' : '?body=';
+      expect(href.startsWith(`sms:+15550100140${marker}`)).toBe(true);
+      const encoded = href.slice(href.indexOf(marker) + marker.length);
+      expect(encoded).not.toMatch(/[ &#?\n"]/); // nothing raw that a phone could misread
+      expect(decodeURIComponent(encoded)).toBe(body); // and nothing double-encoded
+    }
+  });
+
+  it('no phone number means no text link at all', async () => {
+    const { smsHref, telHref } = await import('../../shared/links');
+    expect(smsHref('', 'Hi', 'ios')).toBeNull();
+    expect(smsHref('no digits', 'Hi', 'other')).toBeNull();
+    expect(telHref(null)).toBeNull();
+  });
+});

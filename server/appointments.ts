@@ -18,7 +18,7 @@ import type {
 } from '../shared/types.js';
 import { APPOINTMENT_STATUSES } from '../shared/types.js';
 import { addDays, isValidDate } from '../shared/dates.js';
-import { findConflicts, type TimeSlot } from '../shared/conflicts.js';
+import { alternativeStartTimes, findConflicts, type TimeSlot } from '../shared/conflicts.js';
 import {
   isRepeat,
   occurrencesThrough,
@@ -290,6 +290,37 @@ function findFirstConflict(db: DB, slots: TimeSlot[], ignoreIds: number[] = []):
   return null;
 }
 
+/**
+ * Up to three start times on the requested day that would be free for every slot `slotsAt` produces
+ * (one slot for a single cleaning; each repeat for a repeating one). Based only on booked cleanings.
+ */
+function suggestStartTimes(db: DB, requestedTime: string, slotsAt: (time: string) => TimeSlot[], ignoreIds: number[] = []): string[] {
+  const free: string[] = [];
+  for (const time of alternativeStartTimes(requestedTime)) {
+    if (!findFirstConflict(db, slotsAt(time), ignoreIds)) free.push(time);
+    if (free.length === 3) break;
+  }
+  return free;
+}
+
+function conflictWithSuggestions(
+  db: DB,
+  conflict: ConflictInfo,
+  slotsAt: (time: string) => TimeSlot[],
+  ignoreIds: number[] = [],
+): ConflictError {
+  return new ConflictError({ ...conflict, suggestions: suggestStartTimes(db, conflict.requestedTime, slotsAt, ignoreIds) });
+}
+
+/**
+ * Run a booking change as one IMMEDIATE transaction: the conflict check and the write it protects happen
+ * together, so another session (or another process using the same database) cannot book the same time
+ * in between. A refused change rolls back completely.
+ */
+function atomic<T>(db: DB, fn: () => T): T {
+  return db.transaction(fn).immediate();
+}
+
 /* ------------------------------------------------------------------ */
 /* Creating                                                            */
 /* ------------------------------------------------------------------ */
@@ -305,6 +336,10 @@ function readRequestId(value: unknown): string | null {
  * created automatically when new.
  */
 export function createAppointment(db: DB, input: Record<string, unknown>): CreateAppointmentResult {
+  return atomic(db, () => createAppointmentNow(db, input));
+}
+
+function createAppointmentNow(db: DB, input: Record<string, unknown>): CreateAppointmentResult {
   const name = need(checkName(input.clientName), 'clientName');
   const date = need(checkDate(input.date), 'date');
   const time = need(checkTime(input.time), 'time');
@@ -359,7 +394,9 @@ export function createAppointment(db: DB, input: Record<string, unknown>): Creat
   ensureSeriesThrough(db, occurrences[occurrences.length - 1].date);
   if (!allowConflict) {
     const conflict = findFirstConflict(db, slots);
-    if (conflict) throw new ConflictError(conflict);
+    if (conflict) {
+      throw conflictWithSuggestions(db, conflict, (t) => slots.map((slot) => ({ ...slot, time: t })));
+    }
   }
 
   let clientCreated = false;
@@ -445,6 +482,10 @@ export function createAppointment(db: DB, input: Record<string, unknown>): Creat
  * are never touched.
  */
 export function updateAppointment(db: DB, id: number, input: Record<string, unknown>): Appointment {
+  return atomic(db, () => updateAppointmentNow(db, id, input));
+}
+
+function updateAppointmentNow(db: DB, id: number, input: Record<string, unknown>): Appointment {
   const existing = getAppointment(db, id);
   const date = need(checkDate(input.date), 'date');
   const time = need(checkTime(input.time), 'time');
@@ -460,7 +501,7 @@ export function updateAppointment(db: DB, id: number, input: Record<string, unkn
     ensureSeriesThrough(db, date);
     if (existing.status !== 'canceled' && !allowConflict) {
       const conflict = findFirstConflict(db, [{ id, date, time, durationMinutes: duration }]);
-      if (conflict) throw new ConflictError(conflict);
+      if (conflict) throw conflictWithSuggestions(db, conflict, (t) => [{ id, date, time: t, durationMinutes: duration }]);
     }
     db.prepare(
       'UPDATE appointments SET date = ?, time = ?, duration_minutes = ?, price_cents = ?, notes = ?, updated_at = ? WHERE id = ?',
@@ -486,8 +527,9 @@ export function updateAppointment(db: DB, id: number, input: Record<string, unkn
   ensureSeriesThrough(db, occurrences[occurrences.length - 1].date);
   if (!allowConflict) {
     const slots = occurrences.map((occurrence) => ({ date: occurrence.date, time, durationMinutes: duration }));
-    const conflict = findFirstConflict(db, slots, [id, ...replaceable, ...seriesIdsToIgnore(db, series.id, from)]);
-    if (conflict) throw new ConflictError(conflict);
+    const ignore = [id, ...replaceable, ...seriesIdsToIgnore(db, series.id, from)];
+    const conflict = findFirstConflict(db, slots, ignore);
+    if (conflict) throw conflictWithSuggestions(db, conflict, (t) => slots.map((slot) => ({ ...slot, time: t })), ignore);
   }
 
   db.transaction(() => {
@@ -511,7 +553,17 @@ export function updateAppointment(db: DB, id: number, input: Record<string, unkn
       `INSERT INTO appointments (client_id, series_id, series_index, date, time, duration_minutes, price_cents, notes, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
+    // Later cleanings of the old series that were kept (completed, canceled or paid) stay where they are.
+    // Don't add a second cleaning for this client on those days: that would duplicate the visit.
+    const keptDates = new Set(
+      (
+        db
+          .prepare(`SELECT date FROM appointments WHERE series_id = ? AND id != ? AND date >= ?`)
+          .all(series.id, id, from) as { date: string }[]
+      ).map((row) => row.date),
+    );
     for (const occurrence of occurrences.slice(1)) {
+      if (keptDates.has(occurrence.date)) continue;
       insert.run(series.client_id, newSeriesId, occurrence.index, occurrence.date, time, duration, priceCents, notes, stamp, stamp);
     }
   })();
@@ -528,6 +580,10 @@ function seriesIdsToIgnore(db: DB, seriesId: number, from: string): number[] {
 }
 
 export function setStatus(db: DB, id: number, statusInput: unknown, allowConflict = false): Appointment {
+  return atomic(db, () => setStatusNow(db, id, statusInput, allowConflict));
+}
+
+function setStatusNow(db: DB, id: number, statusInput: unknown, allowConflict = false): Appointment {
   if (!APPOINTMENT_STATUSES.includes(statusInput as AppointmentStatus)) {
     throw new UserError('Please choose Scheduled, Completed or Canceled.', 400, 'status');
   }

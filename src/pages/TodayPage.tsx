@@ -14,7 +14,8 @@ import {
 import { summarizeDay, workloadLine, type DaySummary } from '../../shared/daySummary';
 import { formatPrice } from '../../shared/validation';
 import { api, errorMessage } from '../api';
-import { AppointmentList } from '../components/AppointmentList';
+import { AppointmentList, OverlapBadge } from '../components/AppointmentList';
+import { overlappingIds } from '../../shared/conflicts';
 import { ContactActions } from '../components/ContactActions';
 import { Icon } from '../components/Icon';
 import { useQuickAdd } from '../components/QuickAdd';
@@ -224,6 +225,7 @@ function TomorrowSection({ tomorrow }: { tomorrow: string }) {
   const all = appointments.data ?? [];
   const booked = all.filter((a) => a.status !== 'canceled');
   const canceled = all.length - booked.length;
+  const overlaps = overlappingIds(booked);
   return (
     <section className="today-tomorrow" aria-labelledby="tomorrow-heading">
       <h2 id="tomorrow-heading" className="section-label">
@@ -250,12 +252,13 @@ function TomorrowSection({ tomorrow }: { tomorrow: string }) {
                       </span>
                       {a.client.address && <span className="simple-row-detail">{a.client.address}</span>}
                     </span>
-                    {(a.status === 'completed' || a.paymentStatus === 'paid') && (
+                    {(a.status === 'completed' || a.paymentStatus === 'paid' || overlaps.has(a.id)) && (
                       <span className="badge-row">
                         {a.status === 'completed' && <span className="badge badge-completed">Completed</span>}
                         {a.paymentStatus === 'paid' && (
                           <span className="badge badge-paid">{a.status === 'completed' ? 'Paid' : 'Paid in advance'}</span>
                         )}
+                        {overlaps.has(a.id) && <OverlapBadge />}
                       </span>
                     )}
                   </Link>

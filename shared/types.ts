@@ -116,6 +116,11 @@ export interface ConflictInfo {
   requestedDate: string;
   requestedTime: string;
   appointment: Appointment;
+  /**
+   * Free start times on the requested day (same length, and for a repeating cleaning free on every repeat
+   * checked), nearest later times first. Worked out from the booked cleanings only; empty when none.
+   */
+  suggestions?: string[];
 }
 
 export interface NewAppointmentInput {

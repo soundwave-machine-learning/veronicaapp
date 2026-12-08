@@ -241,6 +241,11 @@ function AppointmentForm({ appointment, mode, onClose }: AppointmentFormProps) {
             focus('time');
           }}
           onBookAnyway={() => void save(true)}
+          onPickTime={(next) => {
+            setTime(next);
+            setConflict(null);
+            focus('time');
+          }}
         />
       )}
       <FormError message={formError} />
