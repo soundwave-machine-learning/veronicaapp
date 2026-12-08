@@ -54,6 +54,8 @@ async function controlled(page: Page) {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  // The app registers /sw.js on the load event; wait for it, so a test's own registration is never overridden.
+  await page.waitForFunction(() => document.readyState === 'complete');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
 }
 
@@ -253,7 +255,7 @@ test('O07-4: back online, the queued completion is sent once and shown as Synced
 });
 
 test('O07-4: a lost answer is retried without a second effect; a change made elsewhere is a Conflict, never overwritten', async () => {
-  const lost = await book('Lena Lostanswer', today, '06:15');
+  const lost = await book('Lark Lostreply', today, '06:15');
   const raced = await book('Cato Conflicttest', today, '06:30');
   const { context, page } = phone;
   await page.goto('/');
@@ -261,20 +263,24 @@ test('O07-4: a lost answer is retried without a second effect; a change made els
 
   await context.setOffline(true);
   await page.reload();
-  await rowFor(page, 'Lena L.').getByRole('button', { name: 'Mark Complete' }).click();
-  await expect(rowFor(page, 'Lena L.').getByText('Pending:')).toBeVisible();
+  await rowFor(page, 'Lark L.').getByRole('button', { name: 'Mark Complete' }).click();
+  await expect(rowFor(page, 'Lark L.').getByText('Pending:')).toBeVisible();
   await rowFor(page, 'Cato C.').getByRole('button', { name: 'Mark Complete' }).click();
   await expect(rowFor(page, 'Cato C.').getByText('Pending:')).toBeVisible();
 
   // Meanwhile the computer cancels Cato's cleaning.
   expect((await desk.page.request.post(`/api/appointments/${raced.id}/status`, { data: { status: 'canceled', expectedRevision: 1 } })).status()).toBe(200);
 
-  // The first send of Lena's completion reaches the server, but the answer is lost.
+  // The first send of Lark's completion reaches the server, but the answer is lost.
+  // Resends (the browser's own included) also fail, without reaching the server, until released below.
   let lostOnce = false;
+  let released = false;
   await page.route(`**/api/appointments/${lost.id}/status`, async (route) => {
-    if (lostOnce) return route.continue();
-    lostOnce = true;
-    await route.fetch();
+    if (released) return route.continue();
+    if (!lostOnce) {
+      lostOnce = true;
+      await route.fetch();
+    }
     await route.abort('connectionreset');
   });
   await context.setOffline(false);
@@ -284,6 +290,7 @@ test('O07-4: a lost answer is retried without a second effect; a change made els
   expect(afterLost.find((c) => c.appointmentId === lost.id)).toMatchObject({ state: 'pending', attempts: 1 });
 
   // Next sync (the owner looks again): same request id, applied once; the stale one becomes a Conflict.
+  released = true;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect.poll(async () => (await queueOf(page)).find((c) => c.appointmentId === lost.id)?.state, { timeout: 15_000 }).toBe('synced');
   await expect.poll(async () => (await queueOf(page)).find((c) => c.appointmentId === raced.id)?.state).toBe('conflict');

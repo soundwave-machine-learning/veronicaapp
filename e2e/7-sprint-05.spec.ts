@@ -195,6 +195,11 @@ async function controlled(page: Page) {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  // The app registers /sw.js on the load event; wait for it, so a test's own registration is never overridden.
+  await page.waitForFunction(() => document.readyState === 'complete');
+  // A new worker takes over only once the current one has finished the page's in-flight requests (and
+  // their cache writes); the update tests are about an open, settled page, not one still loading.
+  await page.waitForLoadState('networkidle');
 }
 
 test('P05-4: a real service-worker update shows Reload and never reloads the page by itself', async ({ page }) => {

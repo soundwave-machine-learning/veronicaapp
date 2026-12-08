@@ -17,10 +17,12 @@ async function signIn(request: APIRequestContext) {
   expect((await request.post('/api/login', { data: { password: E2E_PASSWORD } })).status()).toBe(200);
 }
 
-async function device(browser: Browser, kind: 'desktop' | 'phone') {
-  const context = await browser.newContext(
-    kind === 'desktop' ? { viewport: { width: 1440, height: 900 }, baseURL: BASE } : { ...devices['iPhone 13'], baseURL: BASE },
-  );
+async function device(browser: Browser, kind: 'desktop' | 'phone', extra: Parameters<Browser['newContext']>[0] = {}) {
+  const context = await browser.newContext({
+    ...(kind === 'desktop' ? { viewport: { width: 1440, height: 900 } } : devices['iPhone 13']),
+    baseURL: BASE,
+    ...extra,
+  });
   const page = await context.newPage();
   await signIn(page.request);
   return { context, page };
@@ -153,24 +155,31 @@ test('SY06-2: a status tap from an out-of-date screen is refused and the screen 
 });
 
 test('SY06-3: a save whose answer was lost, then tapped again, creates one client', async ({ browser }) => {
-  const phone = await device(browser, 'phone');
+  // No service worker here: once one controls the page, Playwright (without its experimental service-worker
+  // network events) sometimes neither sees nor routes the page's requests, and the drop would not happen.
+  // The service worker never handles /api/ anyway (Sprint-05 tests).
+  const phone = await device(browser, 'phone', { serviceWorkers: 'block' });
   await phone.page.goto('/clients');
   // The first save reaches the server, but its answer never arrives (connection dropped).
-  let dropped = false;
+  // Until the test lets the connection back, any resend (the browser's own included) also fails without
+  // reaching the server, so the outcome never depends on network-stack timing.
+  let delivered = 0;
+  let connected = false;
   await phone.page.route('**/api/clients', async (route) => {
-    if (route.request().method() === 'POST' && !dropped) {
-      dropped = true;
+    if (route.request().method() !== 'POST' || connected) return route.continue();
+    if (delivered === 0) {
+      delivered += 1;
       await route.fetch();
-      await route.abort('internetdisconnected');
-      return;
     }
-    await route.continue();
+    await route.abort('internetdisconnected');
   });
   await phone.page.getByRole('button', { name: 'Add Client' }).first().click();
   const form = phone.page.getByRole('dialog', { name: 'Add Client' });
   await form.getByLabel('Name').fill('Lena Lostanswer');
   await form.getByRole('button', { name: 'Add Client' }).click();
   await expect(form.getByRole('alert')).toContainText("We couldn't reach Veronica");
+  expect(delivered).toBe(1); // the server did receive and save it
+  connected = true;
   await form.getByRole('button', { name: 'Add Client' }).click();
   await expect(form).toBeHidden();
   const all = await (await phone.page.request.get('/api/clients?search=Lena')).json();
