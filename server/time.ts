@@ -1,4 +1,5 @@
 import { toISODate } from '../shared/dates.js';
+import { systemTimeZone } from '../shared/businessTime.js';
 
 /**
  * Today's date on the server, in the server's time zone (set TZ in .env to
@@ -8,4 +9,12 @@ import { toISODate } from '../shared/dates.js';
  */
 export function serverToday(): string {
   return toISODate(new Date());
+}
+
+/**
+ * The business time zone (IANA name): the server's TZ. Browsers ask for it (GET /api/time) so business dates
+ * such as "the day a payment was received" match the server's calendar even on a device set to another zone.
+ */
+export function businessTimeZone(): string {
+  return systemTimeZone();
 }

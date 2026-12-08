@@ -41,6 +41,9 @@ shared/          Business logic used by both server and browser (pure TypeScript
   validation.ts    Friendly input checking (names, dates, times, phones, prices)
   links.ts         tel:, sms: and maps links
   clients.ts       Client name matching and search
+  daySummary.ts    Today's workload and Today's Money
+  finance.ts       Day/week/month/year money summaries and safe CSV cells
+  businessTime.ts  Business calendar dates in a time zone
   types.ts         Data shapes shared by API and UI
 server/
   index.ts         Starts the server; refuses unsafe production settings
@@ -48,11 +51,13 @@ server/
   db.ts            SQLite connection + schema migrations
   appointments.ts  Cleanings and repeating cleanings
   clients.ts       Clients (with safe "remove" = archive)
+  payments.ts      Paid/unpaid, received dates, payment history
+  finance.ts       Money summary and CSV export
   settings.ts      Business settings
   auth.ts          Single-password protection
   backup.ts        Backup export and restore
 src/             The web app (React)
-  pages/           Today, Calendar, Clients, Client profile, Cleaning details, Settings, Sign in
+  pages/           Today, Calendar, Clients, Client profile, Cleaning details, Money, Settings, Sign in
   components/      Quick Add form, dialogs, buttons, lists, etc.
   styles.css       All styling (large, warm, responsive)
 public/          PWA manifest, service worker, icons
@@ -287,6 +292,55 @@ Nothing about the owner is hard-coded. Everything that identifies the business c
    - *Keep the same service:* add the new owner to your Render workspace (Workspace settings → Members) and hand over billing, or keep paying for them.
    - *The new owner runs their own copy:* they copy or fork this GitHub repository and follow [Production deployment](#production-deployment-render) with their own Render account. You then click **Download Backup**, and they restore it with [Restoring Veronica, option B](#restoring-veronica). Everything comes across: clients, notes, cleanings, repeats, prices, paid/unpaid, completed/canceled history, settings and templates.
 5. Give the new owner the backup routine (weekly **Download Backup**). Delete any old backup files you no longer need, because they contain customer information.
+
+## Money and payments (how the figures are worked out)
+
+Veronica keeps simple, truthful money figures for a cleaning business. They are **operational summaries, not accounting records or tax statements**. There are no partial payments, invoices, taxes or card processing. Amounts are kept in whole cents, so totals never drift.
+
+**Marking paid.** **Mark Paid** asks one question: *Money received on* (today is filled in). Choose an earlier day if the client paid late or in advance. Future dates are refused. Veronica stores two things:
+- the **received date** you confirm, which is a business date;
+- the exact moment it was recorded, in UTC.
+
+**Business dates.** Business dates use the server's time zone (`TZ`, see [Environment variables](#environment-variables)). The app asks the server for this zone, so a phone set to another zone still records the business date.
+
+**Payments from before v1.1.** Payments marked before this version have **no received date**. Veronica shows "received date not recorded" and never guesses one, either from the cleaning date or the upgrade date. You can add the real date on the cleaning (**Add date**).
+
+**Corrections and refunds.**
+- **Change date** corrects the received date.
+- **Mark Unpaid** (with a confirmation) is for a mistake or a refund. It removes the payment from *Money received*.
+
+Every mark, reversal and date change is kept in the cleaning's **Payment history**. A double tap or a retried request is recorded only once. If another screen changed the payment meanwhile, Veronica refuses to overwrite it and asks you to check.
+
+**The Money page** (Settings → **See Money Summary**, or the link under Today's Money) shows a day, week (Sunday to Saturday), month or year, with **Previous** and **Next** buttons. It has two separate figures.
+
+*Money received* is counted by the **date the money arrived**, whatever the cleaning's own date or status:
+- a payment in advance counts on the day it arrived;
+- a late payment counts on the day it arrived;
+- a canceled cleaning that was paid keeps counting until you mark it unpaid (refund).
+
+*Cleanings this period* is counted by **each cleaning's own date**, with canceled cleanings left out:
+
+| Figure | Meaning |
+|---|---|
+| Expected | The booked prices of those cleanings |
+| Marked paid | The part of Expected that is marked Paid (whenever the money arrived) |
+| Still unpaid | Expected minus Marked paid |
+
+Cleanings with no price are counted separately and never guessed. Older payments with no received date are listed as such.
+
+**Example.** A $120 cleaning on June 28, paid on July 2, appears in:
+- June: *Expected* and *Marked paid*;
+- July: *Money received*.
+
+It is never counted twice in the same figure.
+
+**Today's Money** on the Today screen is unchanged. It covers *today's cleanings* only, and "Marked paid" there means marked Paid, not money received today.
+
+**Print and CSV.** The Money page can be printed or downloaded as CSV for the chosen period. The CSV has:
+- the totals;
+- one row per cleaning: cleaning date, time, client name, status, price, payment and received date.
+
+It never has addresses, phone numbers, client notes, preferences or cleaning notes. Text that a spreadsheet could run as a formula is made safe. Nothing is shared automatically. Sign-in is required.
 
 ## Repeating cleanings (how recurrence works)
 

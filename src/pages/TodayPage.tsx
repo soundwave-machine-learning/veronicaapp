@@ -277,9 +277,9 @@ function TomorrowSection({ tomorrow }: { tomorrow: string }) {
   );
 }
 
-/** Money for today's cleanings only (S4). "Paid" means marked Paid in Veronica. Veronica does not record when a payment
- *  arrived, so this is never "money received today". Canceled cleanings are left out and cleanings without a price are
- *  counted separately. All sums are whole cents (shared/daySummary.ts). */
+/** Money for today's cleanings only (S4). "Paid" means marked Paid in Veronica, whenever the money arrived, so this is
+ *  never "money received today"; that figure, by received date, is on the Money page (Sprint-03). Canceled cleanings
+ *  are left out and cleanings without a price are counted separately. All sums are whole cents (shared/daySummary.ts). */
 function TodayMoneySection({ summary }: { summary: DaySummary }) {
   if (summary.total === 0 && summary.canceledPaidCount === 0) return null;
   const allPaid = summary.expectedCents > 0 && summary.unpaidCents === 0 && summary.unpricedCount === 0;
@@ -329,6 +329,9 @@ function TodayMoneySection({ summary }: { summary: DaySummary }) {
               {summary.canceledPaidCents > 0 ? ` (${formatPrice(summary.canceledPaidCents)}).` : '.'}
             </p>
           )}
+          <p>
+            <Link to="/money?period=week">See money for the week, month or year</Link>
+          </p>
         </div>
       </div>
     </section>

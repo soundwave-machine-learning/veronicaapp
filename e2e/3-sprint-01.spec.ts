@@ -138,6 +138,8 @@ test('S1: a cleaning paid in advance tomorrow says so in words; a new one appear
   const tomorrow = region(page, 'Tomorrow');
   await tomorrow.getByRole('link', { name: /Quinn Testwell/ }).click();
   await page.getByRole('button', { name: 'Mark Paid' }).click();
+  // v1.1 Sprint-03: Mark Paid asks when the money arrived (today is filled in) before recording it.
+  await page.getByRole('dialog', { name: 'Mark as Paid' }).getByRole('button', { name: 'Mark Paid' }).click();
   await expect(page.getByRole('status')).toContainText('Marked as paid.');
   await page.getByRole('navigation', { name: 'Main' }).first().getByRole('link', { name: 'Today' }).click();
   await expect(tomorrow.getByRole('link', { name: /Quinn Testwell/ })).toContainText('Paid in advance');

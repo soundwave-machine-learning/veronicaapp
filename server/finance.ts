@@ -109,5 +109,5 @@ export function financeCsv(report: FinanceReport): string {
     );
   }
   // CRLF line endings and a byte-order mark so spreadsheet programs open it correctly (accents included).
-  return `﻿${rows.join('\r\n')}\r\n`;
+  return `\uFEFF${rows.join('\r\n')}\r\n`;
 }

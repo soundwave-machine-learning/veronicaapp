@@ -63,6 +63,16 @@ describe('received dates (F03-1)', () => {
   });
 });
 
+describe('business calendar', () => {
+  it('GET /api/time gives the business time zone and today on that calendar (sign-in required)', async () => {
+    const { http } = makeApp();
+    const res = await http.get('/api/time');
+    expect(res.body).toEqual({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, today: serverToday() });
+    const locked = makeApp({ password: 'correct horse battery staple' });
+    expect((await locked.http.get('/api/time')).status).toBe(401);
+  });
+});
+
 describe('reversals, corrections, retries and concurrent screens (F03-4)', () => {
   it('marking unpaid removes the payment from money received and leaves a traceable history', async () => {
     const { http } = makeApp();

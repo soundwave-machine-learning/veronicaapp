@@ -12,6 +12,7 @@ import { checkName, checkPhone, checkTemplate } from '../../shared/validation';
 import { api, ApiError, errorMessage } from '../api';
 import { DURATION_CHOICES } from '../components/AppointmentForm';
 import { Field, FormError } from '../components/Field';
+import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { ErrorState, Loading } from '../components/States';
 import { useToast } from '../components/Toast';
@@ -27,6 +28,7 @@ export function SettingsPage() {
       {settings.isPending && <Loading />}
       {settings.isError && <ErrorState error={settings.error} onRetry={() => settings.refetch()} />}
       {settings.isSuccess && <SettingsForm key={settings.data.updatedAt} settings={settings.data} />}
+      <MoneySection />
       <BackupSection />
       <SignOutSection />
     </div>
@@ -218,6 +220,21 @@ function SettingsForm({ settings }: { settings: Settings }) {
         </button>
       </div>
     </form>
+  );
+}
+
+function MoneySection() {
+  return (
+    <section className="card settings-section" aria-labelledby="money-settings-heading">
+      <h2 id="money-settings-heading" className="section-label">
+        Money
+      </h2>
+      <p className="muted">Money received and still unpaid for any day, week, month or year. Print it or download a CSV.</p>
+      <Link className="btn btn-secondary btn-large" to="/money">
+        <Icon name="dollar" />
+        See Money Summary
+      </Link>
+    </section>
   );
 }
 

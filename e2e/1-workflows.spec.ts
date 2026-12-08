@@ -169,6 +169,8 @@ test('Workflow 8: paid status persists after refresh', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('region', { name: "Today's Schedule" }).getByRole('link', { name: /Maria Johnson/ }).click();
   await page.getByRole('button', { name: 'Mark Paid' }).click();
+  // v1.1 Sprint-03: Mark Paid asks when the money arrived (today is filled in) before recording it.
+  await page.getByRole('dialog', { name: 'Mark as Paid' }).getByRole('button', { name: 'Mark Paid' }).click();
   await expect(page.getByRole('status')).toContainText('Marked as paid.');
   await page.reload();
   await expect(page.locator('.badge-row')).toContainText('Paid');

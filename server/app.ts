@@ -19,7 +19,7 @@ import {
 } from './appointments.js';
 import { correctPaymentDate, listPaymentEvents, recordPayment } from './payments.js';
 import { financeCsv, financeReport, readRange } from './finance.js';
-import { serverToday } from './time.js';
+import { businessTimeZone, serverToday } from './time.js';
 import { authConfigFromEnv, isAuthenticated, loginHandler, logoutHandler, requireAuth, type AuthConfig } from './auth.js';
 
 export interface AppOptions {
@@ -82,6 +82,11 @@ export function createApp(options: AppOptions) {
 
   // ---- Everything below needs the password (when one is set) ----
   api.use(requireAuth(auth));
+
+  // The business calendar: its time zone and today's business date.
+  api.get('/time', (_req, res) => {
+    res.json({ timeZone: businessTimeZone(), today: serverToday() });
+  });
 
   api.get('/settings', (_req, res) => {
     res.json(getSettings(db));

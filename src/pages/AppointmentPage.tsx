@@ -4,15 +4,16 @@ import type { Appointment } from '../../shared/types';
 import { formatDateLong, formatDateFriendly, formatDuration, formatTimeRange, formatTime } from '../../shared/dates';
 import { REPEAT_LABELS } from '../../shared/recurrence';
 import { formatPrice } from '../../shared/validation';
-import { api, ApiError, errorMessage } from '../api';
+import { api, ApiError, errorMessage, newRequestId } from '../api';
 import { AppointmentFormDialog } from '../components/AppointmentForm';
 import { PaymentBadge, StatusBadge } from '../components/Badges';
 import { useConfirm } from '../components/Confirm';
 import { ContactActions } from '../components/ContactActions';
 import { Icon } from '../components/Icon';
+import { PaymentDateDialog, PaymentHistory, receivedDateLabel } from '../components/Payment';
 import { ErrorState, Loading } from '../components/States';
 import { useToast } from '../components/Toast';
-import { useAppointment, useChange, useToday } from '../hooks';
+import { useAppointment, useBusinessToday, useChange, useToday } from '../hooks';
 
 /** Everything about one cleaning, with large buttons for every action. */
 export function AppointmentPage() {
@@ -40,14 +41,17 @@ export function AppointmentPage() {
 
 function AppointmentDetails({ appointment }: { appointment: Appointment }) {
   const today = useToday();
+  // Payment dates are business dates (the server's calendar), whatever this device's time zone.
+  const businessToday = useBusinessToday();
   const toast = useToast();
   const confirm = useConfirm();
   const [form, setForm] = useState<'edit' | 'reschedule' | null>(null);
+  const [paymentDialog, setPaymentDialog] = useState<'mark' | 'change' | null>(null);
 
   const status = useChange((input: { status: Appointment['status']; allowConflict?: boolean }) =>
     api.setStatus(appointment.id, input.status, input.allowConflict),
   );
-  const payment = useChange((value: Appointment['paymentStatus']) => api.setPayment(appointment.id, value));
+  const payment = useChange((requestId: string) => api.setPayment(appointment.id, 'unpaid', { requestId }));
   const stop = useChange(() => api.stopRepeating(appointment.id, today));
 
   const name = appointment.client.name;
@@ -100,6 +104,27 @@ function AppointmentDetails({ appointment }: { appointment: Appointment }) {
       danger: true,
     });
     if (ok) changeStatus('canceled', `${name}'s cleaning was canceled.`);
+  };
+
+  const onMarkUnpaid = async () => {
+    const ok = await confirm({
+      title: 'Mark as unpaid?',
+      message: (
+        <p>
+          Use this if it was marked paid by mistake or the money was refunded. The payment
+          {appointment.paidOn ? ` received ${receivedDateLabel(appointment.paidOn, businessToday)}` : ''} will no longer count as
+          money received. The change is kept in the payment history.
+        </p>
+      ),
+      confirmLabel: 'Yes, Mark Unpaid',
+      cancelLabel: 'Keep as Paid',
+      danger: true,
+    });
+    if (!ok) return;
+    payment.mutate(newRequestId(), {
+      onSuccess: () => toast.success('Marked as unpaid.'),
+      onError: (error) => toast.error(errorMessage(error)),
+    });
   };
 
   const onStopRepeating = async () => {
@@ -219,7 +244,27 @@ function AppointmentDetails({ appointment }: { appointment: Appointment }) {
               </div>
               <div>
                 <dt>Payment</dt>
-                <dd>{isPaid ? 'Paid' : 'Unpaid'}</dd>
+                <dd className="payment-detail">
+                  {isPaid ? (
+                    <>
+                      <span>
+                        Paid
+                        {appointment.paidOn
+                          ? `, received ${receivedDateLabel(appointment.paidOn, businessToday)}`
+                          : ', received date not recorded'}
+                      </span>
+                      {!appointment.paidOn && (
+                        <span className="muted payment-unknown-note">Marked paid before Veronica kept payment dates.</span>
+                      )}
+                      <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => setPaymentDialog('change')}>
+                        {appointment.paidOn ? 'Change date' : 'Add date'}
+                      </button>
+                    </>
+                  ) : (
+                    'Unpaid'
+                  )}
+                  <PaymentHistory appointmentId={appointment.id} />
+                </dd>
               </div>
               <div>
                 <dt>Status</dt>
@@ -270,12 +315,7 @@ function AppointmentDetails({ appointment }: { appointment: Appointment }) {
               type="button"
               className={`btn btn-large ${isPaid ? 'btn-secondary' : 'btn-money'}`}
               disabled={busy}
-              onClick={() =>
-                payment.mutate(isPaid ? 'unpaid' : 'paid', {
-                  onSuccess: () => toast.success(isPaid ? 'Marked as unpaid.' : 'Marked as paid.'),
-                  onError: (error) => toast.error(errorMessage(error)),
-                })
-              }
+              onClick={isPaid ? onMarkUnpaid : () => setPaymentDialog('mark')}
             >
               <Icon name="dollar" />
               {isPaid ? 'Mark Unpaid' : 'Mark Paid'}
@@ -320,6 +360,7 @@ function AppointmentDetails({ appointment }: { appointment: Appointment }) {
       </div>
 
       {form && <AppointmentFormDialog appointment={appointment} mode={form} onClose={() => setForm(null)} />}
+      {paymentDialog && <PaymentDateDialog appointment={appointment} mode={paymentDialog} onClose={() => setPaymentDialog(null)} />}
     </>
   );
 }

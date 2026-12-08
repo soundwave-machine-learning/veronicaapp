@@ -12,6 +12,7 @@ import { CalendarPage } from './pages/CalendarPage';
 import { ClientProfilePage } from './pages/ClientProfilePage';
 import { ClientsPage } from './pages/ClientsPage';
 import { LoginPage } from './pages/LoginPage';
+import { MoneyPage } from './pages/MoneyPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TodayPage } from './pages/TodayPage';
@@ -61,6 +62,7 @@ function AuthGate() {
               <Route path="clients/:id" element={<ClientProfilePage />} />
               <Route path="appointments/:id" element={<AppointmentPage />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="money" element={<MoneyPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>

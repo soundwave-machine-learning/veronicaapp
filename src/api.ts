@@ -1,4 +1,5 @@
 /** Talking to the Veronica server. */
+import type { FinanceSummary, Period, PeriodRange } from '../shared/finance';
 import type {
   ApiErrorBody,
   Appointment,
@@ -9,6 +10,8 @@ import type {
   ConflictInfo,
   CreateAppointmentResult,
   NewAppointmentInput,
+  PaymentDateInput,
+  PaymentEvent,
   PaymentStatus,
   Settings,
   UpdateAppointmentInput,
@@ -67,6 +70,7 @@ export const api = {
   logout: () => request<{ authenticated: boolean }>('POST', '/api/logout', {}),
 
   settings: () => request<Settings>('GET', '/api/settings'),
+  time: () => request<{ timeZone: string; today: string }>('GET', '/api/time'),
   saveSettings: (input: Partial<Settings>) => request<Settings>('PUT', '/api/settings', input),
 
   clients: (search = '', archived = false) =>
@@ -86,11 +90,39 @@ export const api = {
     request<Appointment>('PUT', `/api/appointments/${id}`, input),
   setStatus: (id: number, status: AppointmentStatus, allowConflict = false) =>
     request<Appointment>('POST', `/api/appointments/${id}/status`, { status, allowConflict }),
-  setPayment: (id: number, paymentStatus: PaymentStatus) =>
-    request<Appointment>('POST', `/api/appointments/${id}/payment`, { paymentStatus }),
+  /** Mark paid (received on `paidOn`, default today) or unpaid. `requestId` makes a retry safe. */
+  setPayment: (id: number, paymentStatus: PaymentStatus, options: { paidOn?: string; requestId?: string } = {}) =>
+    request<Appointment>('POST', `/api/appointments/${id}/payment`, { paymentStatus, ...options }),
+  correctPaymentDate: (id: number, input: PaymentDateInput) =>
+    request<Appointment>('POST', `/api/appointments/${id}/payment-date`, input),
+  payments: (id: number) => request<PaymentEvent[]>('GET', `/api/appointments/${id}/payments`),
+  finance: (period: Period, date: string) => request<FinanceReport>('GET', `/api/finance${qs({ period, date })}`),
   stopRepeating: (id: number, today: string) =>
     request<{ appointment: Appointment; removed: number }>('POST', `/api/appointments/${id}/stop-repeating`, { today }),
 };
+
+export interface FinanceLine {
+  appointmentId: number;
+  date: string;
+  time: string;
+  clientName: string;
+  status: AppointmentStatus;
+  priceCents: number | null;
+  paymentStatus: PaymentStatus;
+  paidOn: string | null;
+  inPeriod: boolean;
+  receivedInPeriod: boolean;
+}
+
+export interface FinanceReport {
+  range: PeriodRange;
+  today: string;
+  summary: FinanceSummary;
+  lines: FinanceLine[];
+}
+
+/** Address of the CSV download for a period (a plain link, so the browser saves the file). */
+export const financeCsvUrl = (period: Period, date: string) => `/api/finance/export.csv${qs({ period, date })}`;
 
 /** A random id for each form submission (protects against double submits). */
 export function newRequestId(): string {

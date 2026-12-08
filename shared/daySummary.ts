@@ -5,8 +5,8 @@
  * - Canceled cleanings never count toward workload or the expected amount.
  * - "Paid" means marked Paid in Veronica, whatever the cleaning's status, so payments
  *   made in advance (Scheduled + Paid) count as paid on the cleaning's own date.
- * - Veronica does not record WHEN a cleaning was marked paid, so these figures are
- *   always "for this day's cleanings", never "money received on this day".
+ * - These figures are always "for this day's cleanings", never "money received on this
+ *   day". Money by received date (v1.1 Sprint-03) is in shared/finance.ts.
  * - Money is added up in whole cents (integers), never in floating-point dollars.
  * - Hours are the booked cleaning lengths only (no driving time).
  */
