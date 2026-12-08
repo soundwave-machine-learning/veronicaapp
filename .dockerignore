@@ -1,14 +1,40 @@
+# Files left out of the Docker build context.
+# Note: .dockerignore patterns are matched from the root of the build context.
+# "*.db" only matches the top folder; "**/*.db" matches in every folder.
+
+# Dependencies, build output and tooling (rebuilt inside the image)
 node_modules
 dist
-data
-backups
-.env
-.env.*
-!.env.example
-.e2e-data
+.git
+.npm-cache
+coverage
 test-results
 playwright-report
-.git
-*.db
+blob-report
+.e2e-data
 
-veronica-backup-*
+# Customer data: databases, SQLite side files, backups (never put in an image)
+data
+backups
+**/backups
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-*
+**/*.sqlite3-*
+**/veronica-backup-*
+
+# Secrets: environment files and renamed copies of them
+**/.env
+**/.env.*
+**/*.env
+**/*.env.*
+
+# Logs can contain names or addresses
+**/*.log
+
+# The template has no secrets and documents the settings (must stay last).
+!.env.example

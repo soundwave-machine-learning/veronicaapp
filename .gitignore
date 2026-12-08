@@ -12,6 +12,8 @@ data/
 *.db-shm
 *.sqlite
 *.sqlite3
+*.sqlite-*
+*.sqlite3-*
 backups/
 
 # Backups downloaded from Settings -> Download Backup (customer data - never commit).
@@ -22,6 +24,9 @@ veronica-backup-*
 # Environment files (may contain secrets - never commit)
 .env
 .env.*
+# Renamed copies such as "veronicaapp.env" or "veronicaapp.env.before-change".
+*.env
+*.env.*
 !.env.example
 
 # Test output
