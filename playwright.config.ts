@@ -5,6 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
  * password required), each server on its own brand-new database:
  * - port 3200: the main workflows (signed in once by e2e/auth.setup.ts)
  * - port 3201: sign-in and first-run tests, starting from an empty database
+ * - port 3202: Sprint-01 Today screen checks (exact money totals need their own database)
  */
 export const E2E_PASSWORD = 'e2e-test-password';
 export const STORAGE_STATE = '.e2e-data/signed-in.json';
@@ -50,6 +51,11 @@ export default defineConfig({
         storageState: STORAGE_STATE,
       },
     },
+    {
+      name: 'sprint-01',
+      testMatch: /3-.*\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, baseURL: 'http://localhost:3202' },
+    },
   ],
-  webServer: [server(3200, 'workflows'), server(3201, 'first-run')],
+  webServer: [server(3200, 'workflows'), server(3201, 'first-run'), server(3202, 'sprint-01')],
 });
