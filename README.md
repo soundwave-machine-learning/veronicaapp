@@ -113,6 +113,15 @@ npm run test:e2e    # builds, then runs the browser tests against the real produ
 - **Unit and API tests** (Vitest + Supertest) cover appointment creation, client matching, conflict detection, repeating dates, status, payment, message templates, validation, password protection, security headers, unsafe input, persistence across restarts, and backup/restore round trips.
 - **Browser tests** (Playwright) start the production build with a password, on brand-new databases. They cover sign-in (wrong/right password, refresh, direct links, sign out), first-time setup on an empty database, and all 14 required workflows. They also check phone/text/maps links, confirmations, the phone layout, the absence of sideways scrolling at 1440/1024/768/390/320 px, and installability.
 
+### Automatic checks on GitHub (CI)
+
+`.github/workflows/ci.yml` runs on every push to `main` (and the listed development branches), on pull requests to `main`, and on demand. It only **tests**: it never deploys, and it uses no secrets. Render deploys from `main` by itself.
+
+- **Tests** on Linux (Ubuntu 24.04) and Windows (Server 2025) with Node.js from `.nvmrc`: `npm ci`, native SQLite check, lint, type check, unit/API tests, build, browser tests.
+- **Linux production start-up:** runs the built app with `npm start` on a temporary database with fictional data. It checks the start-up refusals, binding, health, sign-in, protected customer data, saving, a port conflict, a clean shutdown and data kept after a restart (`.github/scripts/production-qualification.sh`).
+- **Docker:** proves that database, backup and `.env` files stay out of the Docker build, then builds and starts the image (`.github/scripts/docker-context-check.sh`).
+- **Dependency audit:** `npm audit --omit=dev` must be clean (blocking). The full `npm audit` is reported as a warning, because development tools never run on the server.
+
 ## Environment variables
 
 | Name | Required in production | Example | Purpose |
@@ -320,7 +329,7 @@ The service worker (`public/sw.js`) only makes the app installable and lets the 
 - **Headers:** Content-Security-Policy (no inline scripts or styles), HSTS behind HTTPS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, and a minimal `Permissions-Policy`.
 - **Input:** all SQL uses bound parameters. Names, addresses, notes and settings are shown as plain text by React (never as HTML). Message templates only fill in the four known words, and the result is URL-encoded into the `sms:` link. Request bodies are limited to 100 KB.
 - **Privacy:** the server logs only start-up messages and unexpected errors (never request bodies or customer details). Error messages shown to the owner are plain sentences, with no stack traces, SQL or file paths.
-- **Repository hygiene:** this repository is public. Never commit real client names, phone numbers, addresses, appointment data, database files, backups, `.env` files, passwords or keys. `.gitignore` excludes `.env`, `data/`, `backups/`, `*.db` and downloaded `veronica-backup-*` files. Still, save downloaded backups outside the project folder. Demo and test data uses clearly fictional people, `555-010-xxxx` numbers and made-up streets.
+- **Repository hygiene:** this repository is public. Never commit real client names, phone numbers, addresses, appointment data, database files, backups, `.env` files, passwords or keys. `.gitignore` and `.dockerignore` exclude `.env` files (and renamed copies such as `*.env`), `data/`, `backups/`, SQLite databases with their `-wal`/`-shm` side files, and downloaded `veronica-backup-*` files, in every folder. Still, save downloaded backups outside the project folder. Demo and test data uses clearly fictional people, `555-010-xxxx` numbers and made-up streets.
 
 ## Other ways to host (optional)
 
