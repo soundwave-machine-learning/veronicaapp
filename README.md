@@ -13,7 +13,7 @@ Adding a cleaning takes three fields: **Client name → Date → Time → Add to
 
 Veronica is **not** a CRM, an accounting system or a marketing tool. See [AGENTS.md](AGENTS.md) for the principles that keep it simple.
 
-**Quick links:** [Getting started (for the owner)](docs/INSTALL_AND_START.md) · [User guide (for the owner)](docs/USER_GUIDE.md) · [Production deployment](#production-deployment-render) · [First-time setup](#first-time-setup) · [Backing up](#backing-up-veronica) · [Restoring](#restoring-veronica) · [Updating](#updating-veronica) · [Moving to a new owner](#moving-veronica-to-a-new-owner)
+**Quick links:** [Getting started (for the owner)](docs/INSTALL_AND_START.md) · [User guide (for the owner)](docs/USER_GUIDE.md) · [Production runbook](docs/PRODUCTION_RUNBOOK.md) · [Production deployment](#production-deployment-render) · [First-time setup](#first-time-setup) · [Backing up](#backing-up-veronica) · [Restoring](#restoring-veronica) · [Updating](#updating-veronica) · [Moving to a new owner](#moving-veronica-to-a-new-owner)
 
 ---
 
@@ -64,7 +64,7 @@ src/             The web app (React)
 public/          PWA manifest, service worker, icons
 scripts/         backup.ts, restore.ts, seed-demo.ts, make-icons.mjs
 tests/           Unit tests (tests/unit) and API tests (tests/api)
-docs/            INSTALL_AND_START.md: the owner's getting-started guide; USER_GUIDE.md: daily use
+docs/            INSTALL_AND_START.md: the owner's getting-started guide; USER_GUIDE.md: daily use; PRODUCTION_RUNBOOK.md: deploy, verify, roll back
 e2e/             Browser tests for every required workflow, sign-in, first run and screen size
 render.yaml      Render hosting configuration (the production host)
 Dockerfile       Optional: run Veronica in Docker on any other host
@@ -283,7 +283,7 @@ A restore replaces **all** current business data with the backup. Before replaci
 4. Data is untouched, because it lives on the disk. Any schema changes run automatically on start. Everyone stays signed in.
 5. Phones and laptops get the new version the next time Veronica is opened or reloaded. The service worker always checks the network first, so nobody is stuck on an old version, including home-screen installs.
 
-To roll back, use Render's **Deploys** list → an earlier deploy → **Rollback**. The data stays as it is. (A rollback across a database schema change is refused on purpose. In that case, deploy a fixed newer version instead.)
+To roll back, use Render's **Deploys** list → an earlier deploy → **Rollback**. The data stays as it is. (A rollback across a database schema change is refused on purpose. In that case, deploy a fixed newer version instead, or follow the pre-deploy backup path in the [production runbook](docs/PRODUCTION_RUNBOOK.md#5-if-something-is-wrong-rollback).)
 
 ## Moving Veronica to a new owner
 
