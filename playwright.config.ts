@@ -6,7 +6,12 @@ import { defineConfig, devices } from '@playwright/test';
  * - port 3200: the main workflows (signed in once by e2e/auth.setup.ts)
  * - port 3201: sign-in and first-run tests, starting from an empty database
  * - port 3202: Sprint-01 Today screen checks (exact money totals need their own database)
+ * - port 3203: v1.1 sprint checks (files 4-*.spec.ts and up), on their own database
+ *
+ * Spec files are matched by FILE NAME only, so a folder name such as "SPRINT-01-QA" can never make a
+ * project pick up the wrong files (found in the Sprint-01 independent QA).
  */
+const specFile = (prefix: string) => new RegExp(String.raw`(^|[\\/])${prefix}-[^\\/]*\.spec\.ts$`);
 export const E2E_PASSWORD = 'e2e-test-password';
 export const STORAGE_STATE = '.e2e-data/signed-in.json';
 const run = Date.now();
@@ -36,13 +41,13 @@ export default defineConfig({
   projects: [
     {
       name: 'first-run',
-      testMatch: /0-.*\.spec\.ts/,
+      testMatch: specFile('0'),
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, baseURL: 'http://localhost:3201' },
     },
-    { name: 'sign-in', testMatch: /auth\.setup\.ts/, use: { baseURL: 'http://localhost:3200' } },
+    { name: 'sign-in', testMatch: /(^|[\\/])auth\.setup\.ts$/, use: { baseURL: 'http://localhost:3200' } },
     {
       name: 'desktop',
-      testMatch: /[12]-.*\.spec\.ts/,
+      testMatch: specFile('[12]'),
       dependencies: ['sign-in'],
       use: {
         ...devices['Desktop Chrome'],
@@ -53,9 +58,14 @@ export default defineConfig({
     },
     {
       name: 'sprint-01',
-      testMatch: /3-.*\.spec\.ts/,
+      testMatch: specFile('3'),
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, baseURL: 'http://localhost:3202' },
     },
+    {
+      name: 'v1-1',
+      testMatch: specFile('[4-9]'),
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, baseURL: 'http://localhost:3203' },
+    },
   ],
-  webServer: [server(3200, 'workflows'), server(3201, 'first-run'), server(3202, 'sprint-01')],
+  webServer: [server(3200, 'workflows'), server(3201, 'first-run'), server(3202, 'sprint-01'), server(3203, 'v1-1')],
 });
