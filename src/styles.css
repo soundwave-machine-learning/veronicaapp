@@ -869,6 +869,12 @@ a.simple-row:hover {
   color: var(--success);
 }
 
+/* S3: one quiet line under the count. Booked cleaning time only, never driving time. */
+.today-workload {
+  font-size: 1.15rem;
+  color: var(--text-muted);
+}
+
 @media (max-width: 599px) {
   .today-add {
     width: 100%;
@@ -880,14 +886,94 @@ a.simple-row:hover {
   gap: 32px;
 }
 
+/* Below 1024 px the two column wrappers dissolve and the sections stack in the phone order. */
+.today-col {
+  display: contents;
+}
+
+.today-next {
+  order: 1;
+}
+
+.today-schedule {
+  order: 2;
+}
+
+.today-tomorrow {
+  order: 3;
+}
+
+.today-money {
+  order: 4;
+}
+
+.today-unpaid {
+  order: 5;
+}
+
 @media (min-width: 1024px) {
   .today-grid {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     align-items: start;
   }
-  .today-next {
-    grid-row: span 2;
+  .today-col {
+    display: grid;
+    gap: 32px;
+    min-width: 0;
   }
+}
+
+/* S1 Tomorrow */
+.today-tomorrow,
+.today-money {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.today-tomorrow .section-label,
+.today-money .section-label {
+  margin-bottom: 2px;
+}
+
+.tomorrow-row-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* S4 Today's Money */
+.money-card {
+  display: grid;
+  gap: 14px;
+}
+
+/* Label on the left, amount on the right, at every width. */
+.details.money-details > div {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 16px;
+}
+
+.money-details dt {
+  font-size: 1.05rem;
+}
+
+.money-details dd {
+  text-align: right;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.money-details .money-unpaid {
+  font-size: 1.35rem;
+}
+
+.money-notes {
+  display: grid;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 1rem;
 }
 
 .next-card {

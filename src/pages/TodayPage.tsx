@@ -1,6 +1,17 @@
 import { Link } from 'react-router-dom';
 import type { Appointment } from '../../shared/types';
-import { formatDateLong, formatDateFriendly, formatTime, formatTimeRange, formatDateShort } from '../../shared/dates';
+import {
+  addDays,
+  formatDateLong,
+  formatDateFriendly,
+  formatDuration,
+  formatMonthDay,
+  formatTime,
+  formatTimeRange,
+  formatDateShort,
+  formatWeekday,
+} from '../../shared/dates';
+import { summarizeDay, workloadLine, type DaySummary } from '../../shared/daySummary';
 import { formatPrice } from '../../shared/validation';
 import { api, errorMessage } from '../api';
 import { AppointmentList } from '../components/AppointmentList';
@@ -12,7 +23,7 @@ import { useToast } from '../components/Toast';
 import { useAppointments, useChange, useNextAfter, useSettings, useToday, useUnpaid } from '../hooks';
 import { DEFAULT_BUSINESS_NAME } from '../../shared/templates';
 
-/** The home screen: today's date, how many cleanings, the next one, and the day's list. */
+/** The home screen: today's date, how many cleanings, the next one, the day's list, tomorrow and today's money. */
 export function TodayPage() {
   const today = useToday();
   const addCleaning = useQuickAdd();
@@ -23,6 +34,8 @@ export function TodayPage() {
   const done = active.filter((a) => a.status === 'completed').length;
   const next = list.find((a) => a.status === 'scheduled') ?? null;
   const upcoming = useNextAfter(today, appointments.isSuccess && !next);
+  const summary = summarizeDay(list);
+  const workload = workloadLine(summary, formatDuration);
 
   return (
     <div className="page page-today">
@@ -39,6 +52,7 @@ export function TodayPage() {
                 {done > 0 && <span className="today-done"> · {done} done</span>}
               </p>
             )}
+            {appointments.isSuccess && workload && <p className="today-workload">{workload}</p>}
           </div>
           <button type="button" className="btn btn-primary btn-huge today-add" onClick={() => addCleaning({ date: today })}>
             <Icon name="plus" size={26} />
@@ -64,42 +78,52 @@ export function TodayPage() {
 
       {appointments.isSuccess && (
         <div className="today-grid">
-          <section className="today-next" aria-labelledby="next-heading">
-            <h2 id="next-heading" className="section-label">
-              Next Cleaning
-            </h2>
-            {next ? (
-              <NextCleaningCard appointment={next} />
-            ) : (
-              <div className="card next-card next-card-empty">
-                <p className="next-empty-title">
-                  {active.length > 0 ? 'All done for today. Nice work!' : 'No cleanings today. Your schedule is clear.'}
-                </p>
-                {upcoming.data?.appointment && (
-                  <p className="next-empty-upcoming">
-                    Coming up:{' '}
-                    <Link to={`/appointments/${upcoming.data.appointment.id}`}>
-                      {upcoming.data.appointment.client.name} · {formatDateFriendly(upcoming.data.appointment.date)} at{' '}
-                      {formatTime(upcoming.data.appointment.time)}
-                    </Link>
+          {/* Two columns from 1024 px: "where I'm going" and "the day on paper". Narrower, the columns dissolve
+              (display: contents) and the sections stack as Next, Schedule, Tomorrow, Money, Not Paid Yet. */}
+          <div className="today-col today-col-main">
+            <section className="today-next" aria-labelledby="next-heading">
+              <h2 id="next-heading" className="section-label">
+                Next Cleaning
+              </h2>
+              {next ? (
+                <NextCleaningCard appointment={next} />
+              ) : (
+                <div className="card next-card next-card-empty">
+                  <p className="next-empty-title">
+                    {active.length > 0 ? 'All done for today. Nice work!' : 'No cleanings today. Your schedule is clear.'}
                   </p>
-                )}
-              </div>
-            )}
-          </section>
+                  {upcoming.data?.appointment && (
+                    <p className="next-empty-upcoming">
+                      Coming up:{' '}
+                      <Link to={`/appointments/${upcoming.data.appointment.id}`}>
+                        {upcoming.data.appointment.client.name} · {formatDateFriendly(upcoming.data.appointment.date)} at{' '}
+                        {formatTime(upcoming.data.appointment.time)}
+                      </Link>
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
 
-          <section className="today-schedule" aria-labelledby="schedule-heading">
-            <h2 id="schedule-heading" className="section-label">
-              Today's Schedule
-            </h2>
-            <AppointmentList
-              appointments={list}
-              highlightId={next?.id ?? null}
-              emptyMessage="No cleanings today. Your schedule is clear."
-            />
-          </section>
+            <TomorrowSection tomorrow={addDays(today, 1)} />
+          </div>
 
-          <UnpaidSection />
+          <div className="today-col today-col-side">
+            <section className="today-schedule" aria-labelledby="schedule-heading">
+              <h2 id="schedule-heading" className="section-label">
+                Today's Schedule
+              </h2>
+              <AppointmentList
+                appointments={list}
+                highlightId={next?.id ?? null}
+                emptyMessage="No cleanings today. Your schedule is clear."
+              />
+            </section>
+
+            <TodayMoneySection summary={summary} />
+
+            <UnpaidSection />
+          </div>
         </div>
       )}
     </div>
@@ -139,7 +163,7 @@ function NextCleaningCard({ appointment }: { appointment: Appointment }) {
         <p className="next-notes">
           <Icon name="note" />{' '}
           <span>
-            {appointment.client.notes && <strong className="next-notes-label">For this cleaning: </strong>}
+            {appointment.client.notes && <strong className="next-notes-label">Notes for this cleaning: </strong>}
             {appointment.notes}
           </span>
         </p>
@@ -178,6 +202,127 @@ function ClientNotes({ notes }: { notes: string }) {
         {isLong && <p className="next-client-notes-more">See all details for the full notes.</p>}
       </div>
     </div>
+  );
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const TOMORROW_ROWS = 8;
+
+/** Tomorrow's cleanings, for planning (S1). "Tomorrow" is the day after the Today screen's date, so it follows the same
+ *  calendar (month and year ends included). Canceled cleanings are not listed. Client notes are never shown here. */
+function TomorrowSection({ tomorrow }: { tomorrow: string }) {
+  const appointments = useAppointments(tomorrow, tomorrow);
+  const all = appointments.data ?? [];
+  const booked = all.filter((a) => a.status !== 'canceled');
+  const canceled = all.length - booked.length;
+  return (
+    <section className="today-tomorrow" aria-labelledby="tomorrow-heading">
+      <h2 id="tomorrow-heading" className="section-label">
+        Tomorrow{' '}
+        <span className="section-label-note">
+          {formatWeekday(tomorrow)}, {formatMonthDay(tomorrow)}
+          {appointments.isSuccess && booked.length > 0 && ` · ${plural(booked.length, 'cleaning', 'cleanings')}`}
+        </span>
+      </h2>
+      {appointments.isPending && <p className="empty-inline">Loading tomorrow…</p>}
+      {appointments.isError && <ErrorState error={appointments.error} onRetry={() => appointments.refetch()} />}
+      {appointments.isSuccess && (
+        <>
+          {booked.length === 0 ? (
+            <p className="empty-inline">Nothing booked for tomorrow.</p>
+          ) : (
+            <ul className="simple-list">
+              {booked.slice(0, TOMORROW_ROWS).map((a) => (
+                <li key={a.id}>
+                  <Link to={`/appointments/${a.id}`} className="simple-row tomorrow-row">
+                    <span className="tomorrow-row-text">
+                      <span className="simple-row-main">
+                        {formatTime(a.time)} · {a.client.name}
+                      </span>
+                      {a.client.address && <span className="simple-row-detail">{a.client.address}</span>}
+                    </span>
+                    {(a.status === 'completed' || a.paymentStatus === 'paid') && (
+                      <span className="badge-row">
+                        {a.status === 'completed' && <span className="badge badge-completed">Completed</span>}
+                        {a.paymentStatus === 'paid' && (
+                          <span className="badge badge-paid">{a.status === 'completed' ? 'Paid' : 'Paid in advance'}</span>
+                        )}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {booked.length > TOMORROW_ROWS && <p className="muted">And {booked.length - TOMORROW_ROWS} more.</p>}
+          {canceled > 0 && (
+            <p className="muted">{canceled === 1 ? '1 canceled cleaning not shown.' : `${canceled} canceled cleanings not shown.`}</p>
+          )}
+        </>
+      )}
+      <Link to={`/calendar?view=week&date=${tomorrow}`} className="next-details-link">
+        See tomorrow in the Calendar
+        <Icon name="forward" size={18} />
+      </Link>
+    </section>
+  );
+}
+
+/** Money for today's cleanings only (S4). "Paid" means marked Paid in Veronica. Veronica does not record when a payment
+ *  arrived, so this is never "money received today". Canceled cleanings are left out and cleanings without a price are
+ *  counted separately. All sums are whole cents (shared/daySummary.ts). */
+function TodayMoneySection({ summary }: { summary: DaySummary }) {
+  if (summary.total === 0 && summary.canceledPaidCount === 0) return null;
+  const allPaid = summary.expectedCents > 0 && summary.unpaidCents === 0 && summary.unpricedCount === 0;
+  return (
+    <section className="today-money" aria-labelledby="money-heading">
+      <h2 id="money-heading" className="section-label">
+        Today's Money{' '}
+        <span className="section-label-note">
+          {summary.total > 0 ? `for today's ${plural(summary.total, 'cleaning', 'cleanings')}` : 'for today'}
+        </span>
+      </h2>
+      <div className="card money-card">
+        <dl className="details money-details">
+          <div>
+            <dt>Expected</dt>
+            <dd>{formatPrice(summary.expectedCents)}</dd>
+          </div>
+          <div>
+            <dt>Marked paid</dt>
+            <dd>{formatPrice(summary.paidCents)}</dd>
+          </div>
+          <div>
+            <dt>Still unpaid</dt>
+            <dd className={summary.unpaidCents > 0 ? 'money-unpaid text-unpaid' : 'money-unpaid'}>
+              {formatPrice(summary.unpaidCents)}
+            </dd>
+          </div>
+        </dl>
+        <div className="money-notes">
+          <p>
+            {allPaid
+              ? 'Everything for today is marked paid.'
+              : 'Expected is the price booked for each cleaning. Paid means marked Paid in Veronica.'}
+          </p>
+          {summary.unpricedCount > 0 && (
+            <p>
+              {summary.unpricedCount === 1
+                ? '1 cleaning has no price, so it is not counted.'
+                : `${summary.unpricedCount} cleanings have no price, so they are not counted.`}
+            </p>
+          )}
+          {summary.canceledPaidCount > 0 && (
+            <p>
+              {summary.canceledPaidCount === 1
+                ? 'A canceled cleaning was marked paid'
+                : `${summary.canceledPaidCount} canceled cleanings were marked paid`}
+              {summary.canceledPaidCents > 0 ? ` (${formatPrice(summary.canceledPaidCents)}).` : '.'}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
