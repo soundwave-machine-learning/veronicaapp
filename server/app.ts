@@ -18,6 +18,7 @@ import {
   stopRepeating,
   updateAppointment,
 } from './appointments.js';
+import { serverToday } from './time.js';
 import { authConfigFromEnv, isAuthenticated, loginHandler, logoutHandler, requireAuth, type AuthConfig } from './auth.js';
 
 export interface AppOptions {
@@ -140,7 +141,8 @@ export function createApp(options: AppOptions) {
 
   /** A complete copy of the business data as JSON (Settings → Download backup). */
   api.get('/backup', (_req, res) => {
-    const stamp = new Date().toISOString().slice(0, 10);
+    // The business date (server TZ), not the UTC date: a backup made in the evening is named for that day.
+    const stamp = serverToday();
     res.setHeader('Content-Disposition', `attachment; filename="veronica-backup-${stamp}.json"`);
     res.json(exportData(db));
   });
