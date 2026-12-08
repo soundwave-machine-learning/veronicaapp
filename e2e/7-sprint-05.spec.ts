@@ -308,8 +308,9 @@ test('P05-3: long names and addresses wrap on a 320 px phone; primary buttons st
   const { context, page } = await sized(browser, 320, 720);
   const longName = 'Maximiliana Wolfeschlegelsteinhausen-Bergerdorff Readorder';
   const longAddress = '12345 Extraordinarily Long Placeholder Boulevard Northwest, Apartment 1234B, Springfield';
+  // A layout check: other spec files share this database, so the time may already be taken (intentional overlap).
   const res = await page.request.post('/api/appointments', {
-    data: { clientName: longName, date: day(0), time: '07:00', phone: '555-010-0191', address: longAddress, requestId: crypto.randomUUID() },
+    data: { clientName: longName, date: day(0), time: '07:00', phone: '555-010-0191', address: longAddress, allowConflict: true, requestId: crypto.randomUUID() },
   });
   expect(res.status()).toBe(201);
   const { appointment } = await res.json();
