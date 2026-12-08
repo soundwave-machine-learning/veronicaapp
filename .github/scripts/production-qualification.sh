@@ -28,6 +28,8 @@ record() { # record <PASS|FAIL> <check> [detail]
   if [ "$status" = PASS ]; then PASSED=$((PASSED + 1)); else FAILED=$((FAILED + 1)); fi
   RESULTS+=("| ${status} | ${name} | ${detail} |")
   echo "${status}  ${name}${detail:+  (${detail})}"
+  # A failed check also becomes a GitHub annotation, so the reason is visible on the run page.
+  if [ "$status" = FAIL ] && [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=Linux qualification::${name}${detail:+ (${detail})}"; fi
 }
 check() { # check <check name> <detail> <command...>
   local name="$1" detail="$2"; shift 2
@@ -67,15 +69,16 @@ trap cleanup EXIT
 # HTTP helpers. The session cookie is "Secure" in production, so it is passed by header.
 status_of() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 COOKIE=""
-login() { # login <password>  -> sets COOKIE on success, prints the status code
-  local headers="${WORK}/login.headers" code
-  code=$(curl -s -o /dev/null -D "$headers" -w '%{http_code}' -H 'Content-Type: application/json' \
+LOGIN_CODE=""
+login() { # login <password>  -> sets LOGIN_CODE, and COOKIE on success (call directly, not in $(...))
+  local headers="${WORK}/login.headers"
+  LOGIN_CODE=$(curl -s -o /dev/null -D "$headers" -w '%{http_code}' -H 'Content-Type: application/json' \
     --data "{\"password\":\"$1\"}" "${BASE}/api/login")
   COOKIE=$(tr -d '\r' <"$headers" | sed -n 's/^[Ss]et-[Cc]ookie: \(veronica_session=[^;]*\).*/\1/p' | head -n 1)
-  echo "$code"
 }
 api() { curl -s -H "Cookie: ${COOKIE}" -H 'Content-Type: application/json' "$@"; }
-json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);console.log(eval(process.argv[1]))})' "$1"; }
+# json <expression on v>: prints the value, or nothing if the input is not the expected JSON.
+json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const v=JSON.parse(s);const r=eval(process.argv[1]);console.log(r===undefined?"":r)}catch{console.log("")}})' "$1"; }
 
 echo "== Veronica production qualification"
 echo "commit $(git rev-parse HEAD 2>/dev/null || echo unknown); $(uname -srm); node $(node -v); npm $(npm -v)"
@@ -83,6 +86,7 @@ echo "temporary folder ${WORK}; port ${PORT}; fictional data only"
 
 # ---- 0. Preconditions -----------------------------------------------------------------------
 check "No .env file in the workspace (CI never uses the founder's settings)" "" test ! -e "${APP_DIR}/.env"
+check "Port ${PORT} is free before the test" "" port_free
 check "Built production files exist" "dist/server/scripts/start.js" test -f dist/server/scripts/start.js
 check "npm start runs the cross-platform launcher" "$(node -p 'require("./package.json").scripts.start')" \
   test "$(node -p 'require("./package.json").scripts.start')" = "node dist/server/scripts/start.js"
@@ -120,8 +124,8 @@ check "Customer list is protected without signing in" "GET /api/clients -> $(sta
 check "Backup download is protected without signing in" "GET /api/backup -> $(status_of "${BASE}/api/backup")" test "$(status_of "${BASE}/api/backup")" = 401
 check "Appointments are protected without signing in" "POST /api/appointments -> $(status_of -X POST "${BASE}/api/appointments")" \
   test "$(status_of -X POST "${BASE}/api/appointments")" = 401
-code=$(login "wrong-password-123"); check "Wrong password is refused" "POST /api/login -> ${code}" test "$code" = 401
-code=$(login "$PASSWORD"); check "Correct password signs in" "POST /api/login -> ${code}" test "$code" = 200 -a -n "$COOKIE"
+login "wrong-password-123"; code=$LOGIN_CODE; check "Wrong password is refused" "POST /api/login -> ${code}" test "$code" = 401
+login "$PASSWORD"; code=$LOGIN_CODE; check "Correct password signs in" "POST /api/login -> ${code}" test "$code" = 200 -a -n "$COOKIE"
 
 # ---- 3. Database writes (fictional) ----------------------------------------------------------
 TOMORROW=$(date -u -d tomorrow +%F)
@@ -146,7 +150,7 @@ check "Database closed cleanly (no leftover write-ahead log)" "" test ! -s "${DB
 
 # ---- 6. Restart and persistence -----------------------------------------------------------
 if start_server; then record PASS "Restart on the same database" ""; else record FAIL "Restart on the same database" ""; grep -v "$PASSWORD" "$LOG"; fi
-code=$(login "$PASSWORD"); check "Sign in again after restart" "POST /api/login -> ${code}" test "$code" = 200
+login "$PASSWORD"; code=$LOGIN_CODE; check "Sign in again after restart" "POST /api/login -> ${code}" test "$code" = 200
 check "Fictional client persisted across restart" "" bash -c \
   "curl -s -H 'Cookie: ${COOKIE}' '${BASE}/api/clients' | grep -q 'CI Fictional Client'"
 check "Fictional cleaning persisted across restart" "id ${APPT_ID}" \

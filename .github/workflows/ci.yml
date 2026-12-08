@@ -49,7 +49,17 @@ jobs:
           node --version
           npm --version
       - name: Install dependencies (npm ci, committed lockfile)
-        run: npm ci
+        id: install
+        shell: bash
+        run: |
+          set -o pipefail
+          npm ci 2>&1 | tee "$RUNNER_TEMP/npm-ci.log"
+      - name: Show why npm ci failed
+        if: failure() && steps.install.outcome == 'failure'
+        shell: bash
+        run: |
+          msg=$(tail -n 40 "$RUNNER_TEMP/npm-ci.log" | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=npm ci failed on ${RUNNER_OS}::${msg}"
       - name: Native SQLite works (better-sqlite3)
         run: node -e "const D=require('better-sqlite3');const db=new D(':memory:');db.exec('CREATE TABLE t(v)');db.prepare('INSERT INTO t VALUES (?)').run('ok');if(db.prepare('SELECT v FROM t').get().v!=='ok')process.exit(1);console.log('better-sqlite3 OK, SQLite',db.prepare('select sqlite_version() v').get().v)"
       - name: Lint
@@ -57,13 +67,13 @@ jobs:
       - name: Type check
         run: npm run typecheck
       - name: Unit and API tests
-        run: npm test
+        run: npm test -- --reporter=default --reporter=github-actions
       - name: Production build
         run: npm run build
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Browser tests
-        run: npx playwright test
+        run: npx playwright test --reporter=list,github
       - name: Keep browser-test traces when a test fails (fictional data only)
         if: failure()
         uses: actions/upload-artifact@v7
