@@ -5,6 +5,7 @@ import path from 'node:path';
 import { getSessionSecret, type DB } from './db.js';
 import { exportData } from './backup.js';
 import { ConflictError, UserError } from './errors.js';
+import { atomic, onceOnly, readRequestId, StaleError } from './sync.js';
 import { getSettings, updateSettings } from './settings.js';
 import { archiveClient, createClient, getClient, listClients, restoreClient, updateClient } from './clients.js';
 import {
@@ -20,6 +21,7 @@ import {
 import { correctPaymentDate, listPaymentEvents, recordPayment } from './payments.js';
 import { financeCsv, financeReport, readRange } from './finance.js';
 import { businessTimeZone, serverToday } from './time.js';
+import { businessDates } from '../shared/businessTime.js';
 import { authConfigFromEnv, isAuthenticated, loginHandler, logoutHandler, requireAuth, type AuthConfig } from './auth.js';
 
 export interface AppOptions {
@@ -62,6 +64,18 @@ export function createApp(options: AppOptions) {
     next();
   });
 
+  /**
+   * A write, safe to repeat: one IMMEDIATE transaction holding the request-id check, the revision check
+   * (inside `run`) and the change itself. See sync.ts.
+   */
+  const write = <T>(
+    req: Request,
+    scope: string,
+    run: () => T,
+    replay: (resourceId: number | null) => T,
+    resourceOf: (result: T) => number | null = () => null,
+  ): T => atomic(db, () => onceOnly(db, readRequestId(req.body?.requestId), scope, req.body ?? {}, run, resourceOf, replay));
+
   const api = express.Router();
   api.use(express.json({ limit: '100kb' }));
   api.use((_req, res, next) => {
@@ -85,21 +99,34 @@ export function createApp(options: AppOptions) {
 
   // The business calendar: its time zone and today's business date.
   api.get('/time', (_req, res) => {
-    res.json({ timeZone: businessTimeZone(), today: serverToday() });
+    const timeZone = businessTimeZone(db);
+    const chosen = Boolean(getSettings(db).timeZone);
+    res.json({ timeZone, chosen, ...businessDates(timeZone) });
   });
 
   api.get('/settings', (_req, res) => {
     res.json(getSettings(db));
   });
   api.put('/settings', (req, res) => {
-    res.json(updateSettings(db, req.body ?? {}));
+    res.json(write(req, 'settings:update', () => updateSettings(db, req.body ?? {}), () => getSettings(db)));
   });
 
   api.get('/clients', (req, res) => {
     res.json(listClients(db, { search: queryString(req.query.search), archived: req.query.archived === 'true' }));
   });
   api.post('/clients', (req, res) => {
-    res.status(201).json(createClient(db, req.body ?? {}));
+    let replayed = false;
+    const client = write(
+      req,
+      'clients:create',
+      () => createClient(db, req.body ?? {}),
+      (id) => {
+        replayed = true;
+        return getClient(db, id ?? 0);
+      },
+      (created) => created.id,
+    );
+    res.status(replayed ? 200 : 201).json(client);
   });
   api.get('/clients/:id', (req, res) => {
     const id = idParam(req);
@@ -107,13 +134,18 @@ export function createApp(options: AppOptions) {
     res.json({ ...client, appointments: listAppointments(db, { clientId: id }) });
   });
   api.put('/clients/:id', (req, res) => {
-    res.json(updateClient(db, idParam(req), req.body ?? {}));
+    const id = idParam(req);
+    res.json(write(req, `clients:${id}:update`, () => updateClient(db, id, req.body ?? {}), () => getClient(db, id)));
   });
   api.post('/clients/:id/archive', (req, res) => {
-    res.json(archiveClient(db, idParam(req), req.body?.today));
+    const id = idParam(req);
+    res.json(
+      write(req, `clients:${id}:archive`, () => archiveClient(db, id, req.body?.today, req.body?.expectedRevision), () => getClient(db, id)),
+    );
   });
   api.post('/clients/:id/restore', (req, res) => {
-    res.json(restoreClient(db, idParam(req)));
+    const id = idParam(req);
+    res.json(write(req, `clients:${id}:restore`, () => restoreClient(db, id, req.body?.expectedRevision), () => getClient(db, id)));
   });
 
   api.get('/appointments', (req, res) => {
@@ -126,23 +158,46 @@ export function createApp(options: AppOptions) {
     res.json(listUnpaid(db));
   });
   api.post('/appointments', (req, res) => {
-    const result = createAppointment(db, req.body ?? {});
+    const result = write(
+      req,
+      'appointments:create',
+      () => createAppointment(db, req.body ?? {}),
+      (id) => {
+        const appointment = getAppointment(db, id ?? 0);
+        return { appointment, client: getClient(db, appointment.clientId), createdCount: 0, clientCreated: false, duplicate: true };
+      },
+      (created) => created.appointment.id,
+    );
     res.status(result.duplicate ? 200 : 201).json(result);
   });
   api.get('/appointments/:id', (req, res) => {
     res.json(getAppointment(db, idParam(req)));
   });
   api.put('/appointments/:id', (req, res) => {
-    res.json(updateAppointment(db, idParam(req), req.body ?? {}));
+    const id = idParam(req);
+    res.json(write(req, `appointments:${id}:update`, () => updateAppointment(db, id, req.body ?? {}), () => getAppointment(db, id)));
   });
   api.post('/appointments/:id/status', (req, res) => {
-    res.json(setStatus(db, idParam(req), req.body?.status, req.body?.allowConflict === true));
+    const id = idParam(req);
+    const body = req.body ?? {};
+    res.json(
+      write(
+        req,
+        `appointments:${id}:status`,
+        () => setStatus(db, id, body.status, body.allowConflict === true, body.expectedRevision),
+        () => getAppointment(db, id),
+      ),
+    );
   });
   api.post('/appointments/:id/payment', (req, res) => {
-    res.json(recordPayment(db, idParam(req), req.body ?? {}));
+    const id = idParam(req);
+    res.json(write(req, `appointments:${id}:payment`, () => recordPayment(db, id, req.body ?? {}), () => getAppointment(db, id)));
   });
   api.post('/appointments/:id/payment-date', (req, res) => {
-    res.json(correctPaymentDate(db, idParam(req), req.body ?? {}));
+    const id = idParam(req);
+    res.json(
+      write(req, `appointments:${id}:payment-date`, () => correctPaymentDate(db, id, req.body ?? {}), () => getAppointment(db, id)),
+    );
   });
   api.get('/appointments/:id/payments', (req, res) => {
     res.json(listPaymentEvents(db, idParam(req)));
@@ -150,10 +205,10 @@ export function createApp(options: AppOptions) {
 
   // Money summaries (operational, not tax statements). Business dates; weeks run Sunday to Saturday.
   api.get('/finance', (req, res) => {
-    res.json(financeReport(db, readRange(req.query.period, req.query.date)));
+    res.json(financeReport(db, readRange(req.query.period, req.query.date, serverToday(db))));
   });
   api.get('/finance/export.csv', (req, res) => {
-    const report = financeReport(db, readRange(req.query.period, req.query.date));
+    const report = financeReport(db, readRange(req.query.period, req.query.date, serverToday(db)));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader(
       'Content-Disposition',
@@ -162,13 +217,21 @@ export function createApp(options: AppOptions) {
     res.send(financeCsv(report));
   });
   api.post('/appointments/:id/stop-repeating', (req, res) => {
-    res.json(stopRepeating(db, idParam(req), req.body?.today));
+    const id = idParam(req);
+    res.json(
+      write(
+        req,
+        `appointments:${id}:stop-repeating`,
+        () => stopRepeating(db, id, req.body?.today, req.body?.expectedRevision),
+        () => ({ appointment: getAppointment(db, id), removed: 0 }),
+      ),
+    );
   });
 
   /** A complete copy of the business data as JSON (Settings → Download backup). */
   api.get('/backup', (_req, res) => {
-    // The business date (server TZ), not the UTC date: a backup made in the evening is named for that day.
-    const stamp = serverToday();
+    // The business date (business time zone), not the UTC date: a backup made in the evening is named for that day.
+    const stamp = serverToday(db);
     res.setHeader('Content-Disposition', `attachment; filename="veronica-backup-${stamp}.json"`);
     res.json(exportData(db));
   });
@@ -205,6 +268,10 @@ export function createApp(options: AppOptions) {
     if (res.headersSent) return next(err);
     if (err instanceof ConflictError) {
       res.status(409).json({ error: err.message, field: err.field, code: err.code, conflict: err.conflict });
+      return;
+    }
+    if (err instanceof StaleError) {
+      res.status(409).json({ error: err.message, code: err.code, latest: err.latest });
       return;
     }
     if (err instanceof UserError) {

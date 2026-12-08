@@ -121,6 +121,29 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX payment_events_appointment ON payment_events(appointment_id, id);
   `,
+  // 5 (v1.1 Sprint-06): safe use from several devices, and one business time zone (SUP-3).
+  // - revision: goes up by one on every change of a client, cleaning or the settings, so a save made
+  //   from an out-of-date screen is refused instead of silently overwriting a newer change.
+  //   Existing rows start at 1.
+  // - request_log: request ids already handled, so a double tap or a retry has one effect.
+  //   Kept 30 days. Not part of backups (it describes requests, not business data).
+  // - settings.time_zone: the business's own time zone (IANA name). NULL means not chosen yet:
+  //   the server's TZ is used, exactly as before.
+  `
+  ALTER TABLE clients ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1);
+  ALTER TABLE appointments ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1);
+  ALTER TABLE settings ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1);
+  ALTER TABLE settings ADD COLUMN time_zone TEXT CHECK (time_zone IS NULL OR length(time_zone) BETWEEN 1 AND 64);
+
+  CREATE TABLE request_log (
+    request_id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,
+    payload_hash TEXT NOT NULL,
+    resource_id INTEGER,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX request_log_created ON request_log(created_at);
+  `,
 ];
 
 export function openDatabase(filename: string): DB {

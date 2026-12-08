@@ -5,6 +5,7 @@ import { addDays, isValidDate } from '../shared/dates.js';
 import { checkAddress, checkName, checkNotes, checkOptionalDuration, checkPhone, checkPrice } from '../shared/validation.js';
 import { need, NotFoundError, UserError } from './errors.js';
 import { serverToday } from './time.js';
+import { checkRevision } from './sync.js';
 
 export interface ClientRow {
   id: number;
@@ -19,6 +20,7 @@ export interface ClientRow {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+  revision: number;
 }
 
 export function rowToClient(row: ClientRow): Client {
@@ -34,6 +36,7 @@ export function rowToClient(row: ClientRow): Client {
     archivedAt: row.archived_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    revision: row.revision,
   };
 }
 
@@ -129,13 +132,14 @@ export function createClient(db: DB, input: Record<string, unknown>): Client {
 
 export function updateClient(db: DB, id: number, input: Record<string, unknown>): Client {
   const existing = getClient(db, id);
+  checkRevision(existing.revision, input.expectedRevision, () => existing);
   const fields = readClientInput(input, existing);
   assertNoDuplicate(db, fields.name, id);
   // Defaults only affect cleanings booked from now on: existing cleanings and repeating
   // cleanings keep the length and price they were booked with.
   db.prepare(
     `UPDATE clients SET name = ?, name_key = ?, phone = ?, address = ?, notes = ?, preferences = ?, default_price_cents = ?,
-       default_duration_minutes = ?, updated_at = ?
+       default_duration_minutes = ?, updated_at = ?, revision = revision + 1
      WHERE id = ?`,
   ).run(
     fields.name,
@@ -158,18 +162,19 @@ export function updateClient(db: DB, id: number, input: Record<string, unknown>)
  * planned from today on are taken off the schedule (one-off ones are marked
  * Canceled so the record remains).
  */
-export function archiveClient(db: DB, id: number, todayInput?: unknown): Client {
-  getClient(db, id);
-  const today = isValidDate(todayInput) ? todayInput : serverToday();
+export function archiveClient(db: DB, id: number, todayInput?: unknown, expectedRevision?: unknown): Client {
+  const existing = getClient(db, id);
+  checkRevision(existing.revision, expectedRevision, () => existing);
+  const today = isValidDate(todayInput) ? todayInput : serverToday(db);
   const now = new Date().toISOString();
   db.transaction(() => {
-    db.prepare('UPDATE clients SET archived_at = ?, updated_at = ? WHERE id = ?').run(now, now, id);
+    db.prepare('UPDATE clients SET archived_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(now, now, id);
     db.prepare(
       `DELETE FROM appointments WHERE client_id = ? AND series_id IS NOT NULL AND status = 'scheduled'
          AND payment_status = 'unpaid' AND date >= ?`,
     ).run(id, today);
     db.prepare(
-      `UPDATE appointments SET status = 'canceled', canceled_at = ?, updated_at = ?
+      `UPDATE appointments SET status = 'canceled', canceled_at = ?, updated_at = ?, revision = revision + 1
        WHERE client_id = ? AND status = 'scheduled' AND date >= ?`,
     ).run(now, now, id, today);
     db.prepare('UPDATE series SET ends_on = ?, updated_at = ? WHERE client_id = ? AND (ends_on IS NULL OR ends_on >= ?)').run(
@@ -182,13 +187,14 @@ export function archiveClient(db: DB, id: number, todayInput?: unknown): Client 
   return getClient(db, id);
 }
 
-export function restoreClient(db: DB, id: number): Client {
+export function restoreClient(db: DB, id: number, expectedRevision?: unknown): Client {
   const client = getClient(db, id);
+  checkRevision(client.revision, expectedRevision, () => client);
   const other = findClientByName(db, client.name);
   if (other && other.id !== id && !other.archivedAt) {
     throw new UserError(`You already have a client named ${other.name}.`, 409, 'name', 'duplicate');
   }
   const now = new Date().toISOString();
-  db.prepare('UPDATE clients SET archived_at = NULL, updated_at = ? WHERE id = ?').run(now, id);
+  db.prepare('UPDATE clients SET archived_at = NULL, updated_at = ?, revision = revision + 1 WHERE id = ?').run(now, id);
   return getClient(db, id);
 }

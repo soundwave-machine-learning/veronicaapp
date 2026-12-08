@@ -47,10 +47,10 @@ export interface FinanceReport {
   lines: FinanceLine[];
 }
 
-export function readRange(periodInput: unknown, dateInput: unknown): PeriodRange {
+export function readRange(periodInput: unknown, dateInput: unknown, today: string = serverToday()): PeriodRange {
   const period: Period = periodInput === undefined || periodInput === '' ? 'month' : (periodInput as Period);
   if (!isPeriod(period)) throw new UserError('Please choose a day, week, month or year.', 400, 'period');
-  const date = dateInput === undefined || dateInput === '' ? serverToday() : dateInput;
+  const date = dateInput === undefined || dateInput === '' ? today : dateInput;
   if (!isValidDate(date)) throw new UserError('That date does not look right.', 400, 'date');
   return periodRange(period, date);
 }
@@ -60,7 +60,7 @@ export function financeReport(db: DB, range: PeriodRange): FinanceReport {
   const inRange = (date: string | null) => date !== null && date >= range.from && date <= range.to;
   return {
     range,
-    today: serverToday(),
+    today: serverToday(db),
     summary: summarizePeriod(appointments, range),
     lines: appointments.map((a) => ({
       appointmentId: a.id,

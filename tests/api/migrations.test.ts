@@ -203,6 +203,67 @@ describe('schema migrations', () => {
     ]);
   });
 
+  it('Sprint-06 upgrade (schema 4 to 5): every value kept, revisions start at 1, no time zone chosen', () => {
+    const file = tempFile();
+    const old = databaseAtVersion(4, file);
+    fillVersion2(old);
+    const before = { clients: table(old, 'clients'), appointments: table(old, 'appointments'), settings: table(old, 'settings') };
+    old.close();
+    const db = openDatabase(file);
+    expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
+    for (const name of ['clients', 'appointments', 'settings'] as const) {
+      const rows = table(db, name);
+      expect(rows.map((row) => row.revision)).toEqual(before[name].map(() => 1));
+      // Every value that was there before is unchanged.
+      expect(rows.map((row) => Object.fromEntries(Object.keys(before[name][0]).map((c) => [c, row[c]])))).toEqual(before[name]);
+    }
+    expect(table(db, 'settings')[0].time_zone).toBeNull();
+    expect(table(db, 'request_log')).toEqual([]);
+    expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('a failed Sprint-06 upgrade rolls back: schema stays 4 and no revision column appears', () => {
+    const file = tempFile();
+    const old = databaseAtVersion(4, file);
+    fillVersion2(old);
+    // A conflicting table makes migration 5 fail after its ALTER TABLE statements ran.
+    old.exec('CREATE TABLE request_log (id INTEGER PRIMARY KEY)');
+    const before = table(old, 'appointments');
+    old.close();
+    expect(() => openDatabase(file)).toThrow();
+    const after = new Database(file, { readonly: true });
+    expect(after.pragma('user_version', { simple: true })).toBe(4);
+    expect(columnsOf(after, 'appointments')).not.toContain('revision');
+    expect(columnsOf(after, 'settings')).not.toContain('time_zone');
+    expect(table(after, 'appointments')).toEqual(before);
+    after.close();
+  });
+
+  it('an old schema-4 JSON backup (no revisions) restores into schema 5 with revision 1', () => {
+    const old = databaseAtVersion(4);
+    fillVersion2(old);
+    const oldBackup = {
+      app: 'veronica',
+      exportedAt: '2026-12-01T00:00:00.000Z',
+      schemaVersion: 4,
+      settings: table(old, 'settings'),
+      clients: table(old, 'clients'),
+      series: table(old, 'series'),
+      appointments: table(old, 'appointments'),
+      payment_events: [],
+    } as BackupData;
+    const db = openDatabase(tempFile());
+    expect(restoreData(db, oldBackup)).toMatchObject({ clients: 2, appointments: 4 });
+    expect(table(db, 'appointments').map((row) => row.revision)).toEqual([1, 1, 1, 1]);
+    expect(table(db, 'settings')[0]).toMatchObject({ revision: 1, time_zone: null, business_name: 'Sparkle Fiction Cleaning' });
+    // A current backup carries revisions and the chosen zone, and restores them exactly.
+    db.prepare("UPDATE settings SET time_zone = 'America/Denver', revision = 3").run();
+    const again = openDatabase(tempFile());
+    restoreData(again, exportData(db));
+    expect(table(again, 'settings')[0]).toMatchObject({ revision: 3, time_zone: 'America/Denver' });
+  });
+
   it('refuses to open a database created by a newer version', () => {
     const db = new Database(':memory:');
     db.pragma(`user_version = ${MIGRATIONS.length + 1}`);

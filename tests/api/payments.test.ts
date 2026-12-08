@@ -67,7 +67,13 @@ describe('business calendar', () => {
   it('GET /api/time gives the business time zone and today on that calendar (sign-in required)', async () => {
     const { http } = makeApp();
     const res = await http.get('/api/time');
-    expect(res.body).toEqual({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, today: serverToday() });
+    // Until a business zone is chosen in Settings, the server's zone is used (behaviour before Sprint-06).
+    expect(res.body).toEqual({
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      chosen: false,
+      today: serverToday(),
+      tomorrow: addDays(serverToday(), 1),
+    });
     const locked = makeApp({ password: 'correct horse battery staple' });
     expect((await locked.http.get('/api/time')).status).toBe(401);
   });

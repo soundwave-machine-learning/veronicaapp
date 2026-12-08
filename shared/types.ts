@@ -25,7 +25,21 @@ export interface Settings {
   defaultDurationMinutes: number;
   reminderTemplate: string;
   onMyWayTemplate: string;
+  /** The business time zone chosen in Settings (IANA name); null = not chosen, the server's zone is used. */
+  timeZone: string | null;
   updatedAt: string;
+  /** Goes up by one on every change; sent back as `expectedRevision` so a stale save is refused. */
+  revision: number;
+}
+
+/**
+ * Sent with a change (v1.1 Sprint-06). `expectedRevision`: the revision the screen showed; if the record
+ * changed meanwhile, nothing is saved (409 `stale`, with the latest record). `requestId`: one id per
+ * attempted change; repeating it has no further effect.
+ */
+export interface WriteGuard {
+  expectedRevision?: number;
+  requestId?: string;
 }
 
 export interface Client {
@@ -43,6 +57,7 @@ export interface Client {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  revision: number;
 }
 
 export interface SeriesInfo {
@@ -74,6 +89,7 @@ export interface Appointment {
   canceledAt: string | null;
   createdAt: string;
   updatedAt: string;
+  revision: number;
   /** Client details come from the client record (never copied). */
   client: Pick<Client, 'id' | 'name' | 'phone' | 'address' | 'notes' | 'preferences' | 'archivedAt'>;
   series: SeriesInfo | null;
@@ -181,4 +197,6 @@ export interface ApiErrorBody {
   field?: string;
   conflict?: ConflictInfo;
   code?: string;
+  /** With code `stale`: the record as it is now on the server. */
+  latest?: unknown;
 }

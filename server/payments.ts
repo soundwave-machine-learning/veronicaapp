@@ -22,6 +22,7 @@ import { checkDate } from '../shared/validation.js';
 import { need, UserError } from './errors.js';
 import { getAppointment } from './appointments.js';
 import { serverToday } from './time.js';
+import { checkRevision, readRequestId } from './sync.js';
 
 /** Earliest received date accepted (protects against typos such as 0226). */
 export const EARLIEST_PAYMENT_DATE = '2000-01-01';
@@ -48,10 +49,6 @@ function rowToEvent(row: EventRow): PaymentEvent {
   };
 }
 
-function readRequestId(value: unknown): string | null {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  return value.trim().slice(0, 100);
-}
 
 /** A received date: a real calendar date, not in the future (business date), not absurdly old. */
 export function checkPaidOn(value: unknown, today: string = serverToday()): string {
@@ -90,12 +87,17 @@ export function recordPayment(db: DB, id: number, input: Record<string, unknown>
   const requestId = readRequestId(input.requestId);
   const hasDate = input.paidOn !== undefined && input.paidOn !== null && input.paidOn !== '';
   if (status === 'unpaid' && hasDate) throw new UserError('A payment date only goes with Paid.', 400, 'paidOn');
-  const paidOn = status === 'paid' ? (hasDate ? checkPaidOn(input.paidOn) : serverToday()) : null;
+  const today = serverToday(db);
+  const paidOn = status === 'paid' ? (hasDate ? checkPaidOn(input.paidOn, today) : today) : null;
 
   return db.transaction(() => {
     const existing = getAppointment(db, id);
     if (alreadyApplied(db, requestId)) return existing;
     const stamp = new Date().toISOString();
+    // Asking for the state it is already in changes nothing, so it needs no revision check; any real
+    // change from an out-of-date screen is refused below.
+    const changes = status === 'paid' ? existing.paymentStatus !== 'paid' : existing.paymentStatus !== 'unpaid';
+    if (changes) checkRevision(existing.revision, input.expectedRevision, () => existing);
 
     if (status === 'paid') {
       if (existing.paymentStatus === 'paid') {
@@ -110,7 +112,7 @@ export function recordPayment(db: DB, id: number, input: Record<string, unknown>
           'already_paid',
         );
       }
-      db.prepare(`UPDATE appointments SET payment_status = 'paid', paid_on = ?, paid_at = ?, updated_at = ? WHERE id = ?`).run(
+      db.prepare(`UPDATE appointments SET payment_status = 'paid', paid_on = ?, paid_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`).run(
         paidOn,
         stamp,
         stamp,
@@ -121,7 +123,7 @@ export function recordPayment(db: DB, id: number, input: Record<string, unknown>
     }
 
     if (existing.paymentStatus === 'unpaid') return existing;
-    db.prepare(`UPDATE appointments SET payment_status = 'unpaid', paid_on = NULL, paid_at = NULL, updated_at = ? WHERE id = ?`).run(
+    db.prepare(`UPDATE appointments SET payment_status = 'unpaid', paid_on = NULL, paid_at = NULL, updated_at = ?, revision = revision + 1 WHERE id = ?`).run(
       stamp,
       id,
     );
@@ -132,7 +134,7 @@ export function recordPayment(db: DB, id: number, input: Record<string, unknown>
 
 /** Correct (or, for a payment marked before v1.1, add) the date the money arrived. */
 export function correctPaymentDate(db: DB, id: number, input: Record<string, unknown>): Appointment {
-  const paidOn = checkPaidOn(input.paidOn);
+  const paidOn = checkPaidOn(input.paidOn, serverToday(db));
   const requestId = readRequestId(input.requestId);
   const checkExpected = 'expectedPaidOn' in input;
   const expected = input.expectedPaidOn === '' || input.expectedPaidOn === undefined ? null : input.expectedPaidOn;
@@ -152,9 +154,10 @@ export function correctPaymentDate(db: DB, id: number, input: Record<string, unk
       );
     }
     if (existing.paidOn === paidOn) return existing;
+    checkRevision(existing.revision, input.expectedRevision, () => existing);
     const stamp = new Date().toISOString();
     // paid_at stays the instant the payment was first recorded.
-    db.prepare('UPDATE appointments SET paid_on = ?, updated_at = ? WHERE id = ?').run(paidOn, stamp, id);
+    db.prepare('UPDATE appointments SET paid_on = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(paidOn, stamp, id);
     logEvent(db, existing, 'date_changed', paidOn, existing.paidOn, requestId, stamp);
     return getAppointment(db, id);
   })();

@@ -1,3 +1,5 @@
+import { addDays } from './dates.js';
+
 /**
  * The business's own calendar (v1.1). Dates such as "the day a payment was received" or "today's
  * cleanings" belong to the business's time zone (an IANA name like "America/Denver"), not to the
@@ -30,6 +32,16 @@ export function dateInZone(instant: Date | number | string, timeZone: string): s
   }).formatToParts(new Date(instant));
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
   return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+/**
+ * THE one place business dates come from (SUP-3), on the server and in every browser: "today" and
+ * "tomorrow" in the business time zone at a given instant. Two devices in different zones at the same
+ * moment get the same answer, because the zone is the business's, not the device's.
+ */
+export function businessDates(timeZone: string, instant: Date | number | string = Date.now()): { today: string; tomorrow: string } {
+  const today = dateInZone(instant, timeZone);
+  return { today, tomorrow: addDays(today, 1) };
 }
 
 /** Wall-clock time (HH:MM, 24-hour) of `instant` in `timeZone`. */

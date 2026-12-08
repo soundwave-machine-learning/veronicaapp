@@ -41,6 +41,7 @@ import { ConflictError, need, NotFoundError, UserError } from './errors.js';
 import { findClientByName, getClient, insertClient } from './clients.js';
 import { getSettings } from './settings.js';
 import { serverToday } from './time.js';
+import { atomic, checkRevision, readRequestId } from './sync.js';
 
 interface AppointmentRow {
   id: number;
@@ -61,6 +62,7 @@ interface AppointmentRow {
   canceled_at: string | null;
   created_at: string;
   updated_at: string;
+  revision: number;
   client_name: string;
   client_phone: string | null;
   client_address: string | null;
@@ -113,6 +115,7 @@ function rowToAppointment(row: AppointmentRow): Appointment {
     canceledAt: row.canceled_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    revision: row.revision,
     client: {
       id: row.client_id,
       name: row.client_name,
@@ -138,8 +141,8 @@ function rowToAppointment(row: AppointmentRow): Appointment {
 
 const now = () => new Date().toISOString();
 
-function defaultHorizon(): string {
-  return addDays(serverToday(), SERIES_HORIZON_DAYS);
+function defaultHorizon(db: DB): string {
+  return addDays(serverToday(db), SERIES_HORIZON_DAYS);
 }
 
 /* ------------------------------------------------------------------ */
@@ -152,8 +155,8 @@ function defaultHorizon(): string {
  * before (tracked by series.next_index), so moved or canceled cleanings are
  * never re-created.
  */
-export function ensureSeriesThrough(db: DB, through: string = defaultHorizon()): number {
-  const cap = addDays(serverToday(), SERIES_MAX_DAYS_AHEAD);
+export function ensureSeriesThrough(db: DB, through: string = defaultHorizon(db)): number {
+  const cap = addDays(serverToday(db), SERIES_MAX_DAYS_AHEAD);
   const limit = through > cap ? cap : through;
   const seriesList = db.prepare('SELECT * FROM series WHERE ends_on IS NULL OR ends_on >= start_date').all() as SeriesRow[];
   const insert = db.prepare(
@@ -202,7 +205,7 @@ export function listAppointments(db: DB, options: { from?: string; to?: string; 
   const { from, to, clientId } = options;
   if (from !== undefined && !isValidDate(from)) throw new UserError('That date does not look right.');
   if (to !== undefined && !isValidDate(to)) throw new UserError('That date does not look right.');
-  const horizon = defaultHorizon();
+  const horizon = defaultHorizon(db);
   ensureSeriesThrough(db, to && to > horizon ? to : horizon);
 
   const where: string[] = [];
@@ -251,7 +254,7 @@ export function listUnpaid(db: DB): Appointment[] {
  */
 export function listForFinance(db: DB, from: string, to: string): Appointment[] {
   if (!isValidDate(from) || !isValidDate(to)) throw new UserError('That date does not look right.');
-  ensureSeriesThrough(db, to > defaultHorizon() ? to : defaultHorizon());
+  ensureSeriesThrough(db, to > defaultHorizon(db) ? to : defaultHorizon(db));
   return (
     db.prepare(`${SELECT} WHERE (a.date BETWEEN ? AND ?) OR (a.paid_on BETWEEN ? AND ?)${ORDER}`).all(from, to, from, to) as AppointmentRow[]
   ).map(rowToAppointment);
@@ -317,18 +320,12 @@ function conflictWithSuggestions(
  * together, so another session (or another process using the same database) cannot book the same time
  * in between. A refused change rolls back completely.
  */
-function atomic<T>(db: DB, fn: () => T): T {
-  return db.transaction(fn).immediate();
-}
+// (atomic() lives in sync.ts and is shared with the other write paths.)
 
 /* ------------------------------------------------------------------ */
 /* Creating                                                            */
 /* ------------------------------------------------------------------ */
 
-function readRequestId(value: unknown): string | null {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  return value.trim().slice(0, 100);
-}
 
 /**
  * Quick add: client name + date + time are all that is required. The
@@ -386,7 +383,7 @@ function createAppointmentNow(db: DB, input: Record<string, unknown>): CreateApp
   const duration = requestedDuration ?? client?.defaultDurationMinutes ?? settings.defaultDurationMinutes;
   const priceCents = price ?? client?.defaultPriceCents ?? null;
 
-  const through = addDays(serverToday(), SERIES_HORIZON_DAYS);
+  const through = addDays(serverToday(db), SERIES_HORIZON_DAYS);
   const occurrences =
     repeat === 'none' ? [{ index: 0, date }] : occurrencesThrough(date, repeat, 0, date > through ? date : through);
   const slots = occurrences.map((occurrence) => ({ date: occurrence.date, time, durationMinutes: duration }));
@@ -418,7 +415,8 @@ function createAppointmentNow(db: DB, input: Record<string, unknown>): CreateApp
       // Extra details typed in the quick-add form are saved on the client record.
       db.prepare(
         `UPDATE clients SET phone = COALESCE(?, phone), address = COALESCE(?, address),
-           default_price_cents = COALESCE(default_price_cents, ?), archived_at = NULL, updated_at = ? WHERE id = ?`,
+           default_price_cents = COALESCE(default_price_cents, ?), archived_at = NULL, updated_at = ?,
+           revision = revision + 1 WHERE id = ?`,
       ).run(phone, address, price, stamp, client.id);
     }
 
@@ -487,6 +485,7 @@ export function updateAppointment(db: DB, id: number, input: Record<string, unkn
 
 function updateAppointmentNow(db: DB, id: number, input: Record<string, unknown>): Appointment {
   const existing = getAppointment(db, id);
+  checkRevision(existing.revision, input.expectedRevision, () => existing);
   const date = need(checkDate(input.date), 'date');
   const time = need(checkTime(input.time), 'time');
   const duration =
@@ -495,7 +494,7 @@ function updateAppointmentNow(db: DB, id: number, input: Record<string, unknown>
   const notes = input.notes === undefined ? existing.notes : need(checkNotes(input.notes), 'notes');
   const allowConflict = input.allowConflict === true;
   const scope = input.scope === 'future' && existing.seriesId ? 'future' : 'one';
-  const today = isValidDate(input.today) ? input.today : serverToday();
+  const today = isValidDate(input.today) ? input.today : serverToday(db);
 
   if (scope === 'one') {
     ensureSeriesThrough(db, date);
@@ -504,7 +503,7 @@ function updateAppointmentNow(db: DB, id: number, input: Record<string, unknown>
       if (conflict) throw conflictWithSuggestions(db, conflict, (t) => [{ id, date, time: t, durationMinutes: duration }]);
     }
     db.prepare(
-      'UPDATE appointments SET date = ?, time = ?, duration_minutes = ?, price_cents = ?, notes = ?, updated_at = ? WHERE id = ?',
+      'UPDATE appointments SET date = ?, time = ?, duration_minutes = ?, price_cents = ?, notes = ?, updated_at = ?, revision = revision + 1 WHERE id = ?',
     ).run(date, time, duration, priceCents, notes, now(), id);
     return getAppointment(db, id);
   }
@@ -522,7 +521,7 @@ function updateAppointmentNow(db: DB, id: number, input: Record<string, unknown>
       .all(series.id, id, from) as { id: number }[]
   ).map((row) => row.id);
 
-  const through = addDays(serverToday(), SERIES_HORIZON_DAYS);
+  const through = addDays(serverToday(db), SERIES_HORIZON_DAYS);
   const occurrences = occurrencesThrough(date, series.frequency, 0, date > through ? date : through);
   ensureSeriesThrough(db, occurrences[occurrences.length - 1].date);
   if (!allowConflict) {
@@ -547,7 +546,7 @@ function updateAppointmentNow(db: DB, id: number, input: Record<string, unknown>
     const newSeriesId = Number(result.lastInsertRowid);
     db.prepare(
       `UPDATE appointments SET series_id = ?, series_index = 0, date = ?, time = ?, duration_minutes = ?, price_cents = ?,
-         notes = ?, updated_at = ? WHERE id = ?`,
+         notes = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
     ).run(newSeriesId, date, time, duration, priceCents, notes, stamp, id);
     const insert = db.prepare(
       `INSERT INTO appointments (client_id, series_id, series_index, date, time, duration_minutes, price_cents, notes, created_at, updated_at)
@@ -579,17 +578,26 @@ function seriesIdsToIgnore(db: DB, seriesId: number, from: string): number[] {
   ).map((row) => row.id);
 }
 
-export function setStatus(db: DB, id: number, statusInput: unknown, allowConflict = false): Appointment {
-  return atomic(db, () => setStatusNow(db, id, statusInput, allowConflict));
+export function setStatus(
+  db: DB,
+  id: number,
+  statusInput: unknown,
+  allowConflict = false,
+  expectedRevision?: unknown,
+): Appointment {
+  return atomic(db, () => setStatusNow(db, id, statusInput, allowConflict, expectedRevision));
 }
 
-function setStatusNow(db: DB, id: number, statusInput: unknown, allowConflict = false): Appointment {
+function setStatusNow(db: DB, id: number, statusInput: unknown, allowConflict: boolean, expectedRevision: unknown): Appointment {
   if (!APPOINTMENT_STATUSES.includes(statusInput as AppointmentStatus)) {
     throw new UserError('Please choose Scheduled, Completed or Canceled.', 400, 'status');
   }
   const status = statusInput as AppointmentStatus;
   const existing = getAppointment(db, id);
+  // Already in the requested state: nothing to do, whatever the revision (a repeated tap is harmless).
   if (existing.status === status) return existing;
+  // A phone must not complete a cleaning the computer just canceled (or the other way round) unseen.
+  checkRevision(existing.revision, expectedRevision, () => existing);
 
   if (existing.status === 'canceled' && status !== 'canceled' && !allowConflict) {
     const conflict = findFirstConflict(db, [existing]);
@@ -597,7 +605,7 @@ function setStatusNow(db: DB, id: number, statusInput: unknown, allowConflict = 
   }
   const stamp = now();
   db.prepare(
-    `UPDATE appointments SET status = ?, completed_at = ?, canceled_at = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE appointments SET status = ?, completed_at = ?, canceled_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
   ).run(status, status === 'completed' ? stamp : null, status === 'canceled' ? stamp : null, stamp, id);
   return getAppointment(db, id);
 }
@@ -608,10 +616,16 @@ function setStatusNow(db: DB, id: number, statusInput: unknown, allowConflict = 
  * (scheduled, unpaid) are taken off the calendar; completed, canceled or
  * paid ones are kept as history.
  */
-export function stopRepeating(db: DB, id: number, todayInput?: unknown): { appointment: Appointment; removed: number } {
+export function stopRepeating(
+  db: DB,
+  id: number,
+  todayInput?: unknown,
+  expectedRevision?: unknown,
+): { appointment: Appointment; removed: number } {
   const existing = getAppointment(db, id);
+  checkRevision(existing.revision, expectedRevision, () => existing);
   if (!existing.seriesId) throw new UserError('This cleaning does not repeat.', 400);
-  const today = isValidDate(todayInput) ? todayInput : serverToday();
+  const today = isValidDate(todayInput) ? todayInput : serverToday(db);
   let removed = 0;
   db.transaction(() => {
     ensureSeriesThrough(db);
