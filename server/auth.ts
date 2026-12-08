@@ -36,6 +36,16 @@ function sign(value: string, config: AuthConfig): string {
   return crypto.createHmac('sha256', key).update(value).digest('base64url');
 }
 
+/**
+ * Fingerprint of who this server is for offline use (Sprint-07): derived from the same password-based key
+ * as the session cookie, so it changes whenever APP_PASSWORD or SESSION_SECRET changes. A device keeps it
+ * with its offline schedule and queued changes, and sends nothing queued under a different fingerprint.
+ * It reveals nothing about the password and cannot be used as a session.
+ */
+export function offlineIdentity(config: AuthConfig): string {
+  return sign('veronica-offline-identity-v1', config).slice(0, 22);
+}
+
 function safeEqual(a: string, b: string): boolean {
   const ha = crypto.createHash('sha256').update(a).digest();
   const hb = crypto.createHash('sha256').update(b).digest();

@@ -22,7 +22,8 @@ import { correctPaymentDate, listPaymentEvents, recordPayment } from './payments
 import { financeCsv, financeReport, readRange } from './finance.js';
 import { businessTimeZone, serverToday } from './time.js';
 import { businessDates } from '../shared/businessTime.js';
-import { authConfigFromEnv, isAuthenticated, loginHandler, logoutHandler, requireAuth, type AuthConfig } from './auth.js';
+import { toOfflineItem, type OfflineSnapshot } from '../shared/offline.js';
+import { authConfigFromEnv, isAuthenticated, loginHandler, logoutHandler, offlineIdentity, requireAuth, type AuthConfig } from './auth.js';
 
 export interface AppOptions {
   db: DB;
@@ -85,7 +86,9 @@ export function createApp(options: AppOptions) {
 
   // ---- Session (open to everyone) ----
   api.get('/session', (req, res) => {
-    res.json({ authRequired: Boolean(auth.password), authenticated: isAuthenticated(auth, req) });
+    const authenticated = isAuthenticated(auth, req);
+    // The offline identity fingerprint is given only to a signed-in device (Sprint-07).
+    res.json({ authRequired: Boolean(auth.password), authenticated, ...(authenticated ? { identity: offlineIdentity(auth) } : {}) });
   });
   api.post('/login', loginHandler(auth));
   api.post('/logout', logoutHandler(auth));
@@ -102,6 +105,26 @@ export function createApp(options: AppOptions) {
     const timeZone = businessTimeZone(db);
     const chosen = Boolean(getSettings(db).timeZone);
     res.json({ timeZone, chosen, ...businessDates(timeZone) });
+  });
+
+  // Offline schedule (Sprint-07): business today and tomorrow, allowlisted fields only (shared/offline.ts).
+  // Canceled cleanings are left out. Never cached (no-store, like every /api answer).
+  api.get('/offline/schedule', (_req, res) => {
+    const timeZone = businessTimeZone(db);
+    const { today, tomorrow } = businessDates(timeZone);
+    const items = listAppointments(db, { from: today, to: tomorrow })
+      .filter((appointment) => appointment.status !== 'canceled')
+      .map(toOfflineItem);
+    const snapshot: OfflineSnapshot = {
+      version: 1,
+      identity: offlineIdentity(auth),
+      timeZone,
+      today,
+      tomorrow,
+      generatedAt: new Date().toISOString(),
+      items,
+    };
+    res.json(snapshot);
   });
 
   api.get('/settings', (_req, res) => {

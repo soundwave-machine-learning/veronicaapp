@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation } from 'react-router-dom';
 import { ApiError } from '../api';
+import { useOfflineState } from '../offline/store';
 
 function useOnline(): boolean {
   return useSyncExternalStore(
@@ -41,7 +43,9 @@ function useServerUnreachable(): boolean {
 export function ConnectionStatus() {
   const online = useOnline();
   const unreachable = useServerUnreachable();
-  if (online && !unreachable) return null;
+  const { enabled: offlineMode } = useOfflineState();
+  const onOfflinePage = useLocation().pathname === '/offline';
+  if ((online && !unreachable) || onOfflinePage) return null;
   return (
     <div className="connection-status no-print" role="status">
       {!online ? (
@@ -53,6 +57,11 @@ export function ConnectionStatus() {
         <p>
           <strong>Can't reach Veronica right now.</strong> Trying again… What you see may be out of date.
         </p>
+      )}
+      {offlineMode && (
+        <Link to="/offline" className="btn btn-secondary">
+          Open Offline Schedule
+        </Link>
       )}
     </div>
   );

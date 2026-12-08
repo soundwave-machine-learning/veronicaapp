@@ -2546,3 +2546,113 @@ select.input {
 .stale-notice p {
   margin: 0;
 }
+
+/* Sprint-07: offline schedule (opt-in, per device). */
+.connection-status {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.offline-standalone {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: calc(20px + env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom));
+}
+
+.offline-page .connection-status {
+  margin: 0;
+}
+
+.offline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.offline-item {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+
+.offline-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.offline-item-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.offline-item-time {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.offline-item-label {
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.offline-complete {
+  justify-self: start;
+}
+
+.offline-change,
+.offline-queue-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 2px solid var(--primary-soft-border);
+  background: var(--primary-soft);
+}
+
+.offline-change p,
+.offline-queue-notice p {
+  margin: 0;
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.offline-change-conflict,
+.offline-change-failed,
+.offline-change-blocked,
+.offline-queue-notice.needs-attention {
+  border-color: #b8860b;
+  background: #fff8e6;
+  color: #5c4400;
+}
+
+.offline-queue-notice {
+  margin: 0 0 20px;
+}
+
+.offline-pending-count {
+  margin: 0;
+  font-weight: 700;
+}
+
+.offline-facts {
+  margin: 0 0 12px;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 6px;
+}
+
+.offline-limits {
+  margin: 0;
+}

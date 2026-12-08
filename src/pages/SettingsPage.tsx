@@ -20,6 +20,8 @@ import { useToast } from '../components/Toast';
 import { useBusinessTime, useChange, useSettings, useToday } from '../hooks';
 import { COMMON_TIME_ZONES, systemTimeZone } from '../../shared/businessTime';
 import { InstallSection } from '../pwa/InstallSection';
+import { OfflineSettingsSection, useConfirmDiscardPending } from '../offline/OfflineSettings';
+import { clearOffline } from '../offline/store';
 
 export function SettingsPage() {
   const settings = useSettings();
@@ -34,6 +36,7 @@ export function SettingsPage() {
       <MoneySection />
       <BackupSection />
       <InstallSection />
+      <OfflineSettingsSection />
       <SignOutSection />
     </div>
   );
@@ -339,8 +342,12 @@ function BackupSection() {
 
 function SignOutSection() {
   const session = useQuery({ queryKey: ['session'], queryFn: api.session, staleTime: Infinity });
+  const confirmDiscard = useConfirmDiscardPending();
   if (!session.data?.authRequired) return null;
   const signOut = async () => {
+    // Offline data and queued changes belong to this signed-in device: delete them first (warned if unsent).
+    if (!(await confirmDiscard('Signing Out'))) return;
+    await clearOffline();
     await api.logout().catch(() => undefined);
     window.location.href = '/';
   };
@@ -349,7 +356,7 @@ function SignOutSection() {
       <h2 id="signout-heading" className="section-label">
         This device
       </h2>
-      <p className="muted">Sign out if this is a shared or borrowed computer.</p>
+      <p className="muted">Sign out if this is a shared or borrowed computer. Signing out also deletes any offline schedule saved on this device.</p>
       <button type="button" className="btn btn-secondary btn-large" onClick={signOut}>
         Sign Out
       </button>

@@ -49,7 +49,7 @@ Updates arrive by themselves. You never need to download anything.
 
 ## 5. If Veronica won't open
 
-1. **"You're offline"**: the phone or computer has no internet connection. Check Wi-Fi or mobile data, then tap **Try Again**. Veronica needs a connection to show your schedule.
+1. **"You're offline"**: the phone or computer has no internet connection. Check Wi-Fi or mobile data, then tap **Try Again**. Veronica needs a connection to show your schedule. If you turned on **Offline schedule on this device** in Settings, Veronica shows today's and tomorrow's cleanings instead. You can mark today's cleanings complete there, and they are sent when the connection is back. Turn it on only on your own phone, because anyone who can open the phone can see it while offline.
 2. **Asked for the password again**: type it again. This happens after signing out, or if the password was changed.
 3. **A blank or stuck screen**: close Veronica completely and open it again. On a computer, press **F5** (Windows) or **Cmd+R** (Mac) to reload.
 4. **An error page on every device**: the server may be restarting after an update. Wait two minutes and try again. If it continues, contact whoever set up Veronica for you.

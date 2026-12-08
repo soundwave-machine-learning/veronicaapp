@@ -2,6 +2,8 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Icon, type IconName } from './Icon';
 import { useQuickAdd } from './QuickAdd';
 import { ConnectionStatus } from './ConnectionStatus';
+import { OfflineQueueNotice } from '../offline/OfflineSchedule';
+import { useOfflineSync } from '../offline/useOfflineSync';
 
 const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Today', icon: 'today' },
@@ -16,6 +18,8 @@ const NAV: { to: string; label: string; icon: IconName }[] = [
  */
 export function Layout() {
   const addCleaning = useQuickAdd();
+  // Offline mode (when the owner turned it on): send changes made offline, keep the stored schedule fresh.
+  useOfflineSync();
   // Today has its own big Add Cleaning button, so the header one is hidden there.
   const onToday = useLocation().pathname === '/';
   return (
@@ -45,6 +49,7 @@ export function Layout() {
 
       <main id="main" className="main" tabIndex={-1}>
         <ConnectionStatus />
+        <OfflineQueueNotice />
         <Outlet />
       </main>
 

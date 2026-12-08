@@ -59,7 +59,10 @@ describe('password protection in production', () => {
     expect(cookie).toMatch(/SameSite=Lax/);
     const session = cookie.split(';')[0];
     expect((await request(app).get('/api/clients').set('Cookie', session)).status).toBe(200);
-    expect((await request(app).get('/api/session').set('Cookie', session)).body).toEqual({ authRequired: true, authenticated: true });
+    // Signed in: also the offline identity fingerprint (Sprint-07), never the password or the cookie.
+    const signedIn = (await request(app).get('/api/session').set('Cookie', session)).body;
+    expect(signedIn).toEqual({ authRequired: true, authenticated: true, identity: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) });
+    expect(JSON.stringify(signedIn)).not.toContain(session.split('=')[1]);
 
     const out = await request(app).post('/api/logout').set('Cookie', session).send({});
     expect(String(out.headers['set-cookie'])).toMatch(/veronica_session=;.*Expires=Thu, 01 Jan 1970/);
