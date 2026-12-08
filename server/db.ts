@@ -14,7 +14,7 @@ import { DEFAULT_BUSINESS_NAME, DEFAULT_ON_MY_WAY_TEMPLATE, DEFAULT_REMINDER_TEM
 
 export type DB = Database.Database;
 
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: readonly string[] = [
   // 1: initial schema
   `
   CREATE TABLE settings (
@@ -86,6 +86,14 @@ const MIGRATIONS: string[] = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+  `,
+  // 3 (v1.1 Sprint-02): routine cleaning preferences and a usual length per client. Both optional.
+  // The existing clients.notes column stays the private notes field (gate codes, keys); old notes are
+  // left exactly where they are, because nobody can tell automatically which text is sensitive.
+  `
+  ALTER TABLE clients ADD COLUMN preferences TEXT;
+  ALTER TABLE clients ADD COLUMN default_duration_minutes INTEGER
+    CHECK (default_duration_minutes IS NULL OR (default_duration_minutes BETWEEN 15 AND 720));
   `,
 ];
 

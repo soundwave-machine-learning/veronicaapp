@@ -33,8 +33,13 @@ export interface Client {
   name: string;
   phone: string | null;
   address: string | null;
+  /** Private notes: gate codes, keys, alarm, pets. Shown only to the signed-in owner, never in texts. */
   notes: string | null;
+  /** Routine cleaning preferences (products, rooms, priorities). */
+  preferences: string | null;
   defaultPriceCents: number | null;
+  /** Usual length of this client's cleanings; null means the business default from Settings. */
+  defaultDurationMinutes: number | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -63,7 +68,7 @@ export interface Appointment {
   createdAt: string;
   updatedAt: string;
   /** Client details come from the client record (never copied). */
-  client: Pick<Client, 'id' | 'name' | 'phone' | 'address' | 'notes' | 'archivedAt'>;
+  client: Pick<Client, 'id' | 'name' | 'phone' | 'address' | 'notes' | 'preferences' | 'archivedAt'>;
   series: SeriesInfo | null;
 }
 
@@ -82,6 +87,8 @@ export interface NewAppointmentInput {
   address?: string;
   phone?: string;
   price?: string;
+  /** Optional length in minutes. When left out, the client's usual length (or the business default) is used. */
+  durationMinutes?: number;
   notes?: string;
   repeat?: Repeat;
   /** Random id per form submission; protects against double submits. */
@@ -114,7 +121,11 @@ export interface ClientInput {
   phone?: string;
   address?: string;
   notes?: string;
+  /** Left out = keep the saved value (older screens did not send it). Empty = clear it. */
+  preferences?: string;
   defaultPrice?: string;
+  /** Left out = keep the saved value. Empty/null = use the business default. */
+  defaultDurationMinutes?: number | '' | null;
 }
 
 export interface ClientWithAppointments extends Client {

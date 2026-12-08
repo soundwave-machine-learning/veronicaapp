@@ -74,4 +74,18 @@ describe('backup and restore', () => {
     expect(() => restoreData(db, broken)).toThrow(/incomplete/);
     expect(withoutTimestamp(exportData(db))).toEqual(withoutTimestamp(before));
   });
+
+  it('keeps v1.1 client preferences and usual length through a JSON backup and restore', async () => {
+    const db = openDatabase(':memory:');
+    fillWithFictionalData(db);
+    const { createClient } = await import('../../server/clients');
+    createClient(db, { name: 'Nora Fieldstone', preferences: 'Unscented products.', defaultDurationMinutes: 150, notes: 'Lockbox 2468 (fictional).' });
+    const file = path.join(dir, 'v11.json');
+    fs.writeFileSync(file, JSON.stringify(exportData(db)));
+    const target = openDatabase(':memory:');
+    restoreData(target, readBackupFile(file));
+    expect(withoutTimestamp(exportData(target))).toEqual(withoutTimestamp(exportData(db)));
+    const nora = target.prepare("SELECT preferences, default_duration_minutes, notes FROM clients WHERE name = 'Nora Fieldstone'").get();
+    expect(nora).toEqual({ preferences: 'Unscented products.', default_duration_minutes: 150, notes: 'Lockbox 2468 (fictional).' });
+  });
 });

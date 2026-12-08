@@ -2,7 +2,7 @@ import type { DB } from './db.js';
 import type { Client } from '../shared/types.js';
 import { nameKey, searchClients } from '../shared/clients.js';
 import { addDays, isValidDate } from '../shared/dates.js';
-import { checkAddress, checkName, checkNotes, checkPhone, checkPrice } from '../shared/validation.js';
+import { checkAddress, checkName, checkNotes, checkOptionalDuration, checkPhone, checkPrice } from '../shared/validation.js';
 import { need, NotFoundError, UserError } from './errors.js';
 import { serverToday } from './time.js';
 
@@ -13,7 +13,9 @@ export interface ClientRow {
   phone: string | null;
   address: string | null;
   notes: string | null;
+  preferences: string | null;
   default_price_cents: number | null;
+  default_duration_minutes: number | null;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
@@ -26,7 +28,9 @@ export function rowToClient(row: ClientRow): Client {
     phone: row.phone,
     address: row.address,
     notes: row.notes,
+    preferences: row.preferences,
     defaultPriceCents: row.default_price_cents,
+    defaultDurationMinutes: row.default_duration_minutes,
     archivedAt: row.archived_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -61,16 +65,28 @@ interface ClientFields {
   phone: string | null;
   address: string | null;
   notes: string | null;
+  preferences: string | null;
   defaultPriceCents: number | null;
+  defaultDurationMinutes: number | null;
 }
 
-function readClientInput(input: Record<string, unknown>): ClientFields {
+/**
+ * Read a client form. `preferences` and `defaultDurationMinutes` were added in v1.1: when a request
+ * leaves them out entirely (an older open screen), the saved values are kept instead of being wiped.
+ */
+function readClientInput(input: Record<string, unknown>, existing?: Client): ClientFields {
   return {
     name: need(checkName(input.name), 'name'),
     phone: need(checkPhone(input.phone), 'phone'),
     address: need(checkAddress(input.address), 'address'),
     notes: need(checkNotes(input.notes), 'notes'),
+    preferences:
+      'preferences' in input ? need(checkNotes(input.preferences), 'preferences') : (existing?.preferences ?? null),
     defaultPriceCents: need(checkPrice(input.defaultPrice), 'defaultPrice'),
+    defaultDurationMinutes:
+      'defaultDurationMinutes' in input
+        ? need(checkOptionalDuration(input.defaultDurationMinutes), 'defaultDurationMinutes')
+        : (existing?.defaultDurationMinutes ?? null),
   };
 }
 
@@ -86,10 +102,22 @@ export function insertClient(db: DB, fields: ClientFields): Client {
   const now = new Date().toISOString();
   const result = db
     .prepare(
-      `INSERT INTO clients (name, name_key, phone, address, notes, default_price_cents, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO clients (name, name_key, phone, address, notes, preferences, default_price_cents, default_duration_minutes,
+         created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(fields.name, nameKey(fields.name), fields.phone, fields.address, fields.notes, fields.defaultPriceCents, now, now);
+    .run(
+      fields.name,
+      nameKey(fields.name),
+      fields.phone,
+      fields.address,
+      fields.notes,
+      fields.preferences,
+      fields.defaultPriceCents,
+      fields.defaultDurationMinutes,
+      now,
+      now,
+    );
   return getClient(db, Number(result.lastInsertRowid));
 }
 
@@ -100,11 +128,14 @@ export function createClient(db: DB, input: Record<string, unknown>): Client {
 }
 
 export function updateClient(db: DB, id: number, input: Record<string, unknown>): Client {
-  getClient(db, id);
-  const fields = readClientInput(input);
+  const existing = getClient(db, id);
+  const fields = readClientInput(input, existing);
   assertNoDuplicate(db, fields.name, id);
+  // Defaults only affect cleanings booked from now on: existing cleanings and repeating
+  // cleanings keep the length and price they were booked with.
   db.prepare(
-    `UPDATE clients SET name = ?, name_key = ?, phone = ?, address = ?, notes = ?, default_price_cents = ?, updated_at = ?
+    `UPDATE clients SET name = ?, name_key = ?, phone = ?, address = ?, notes = ?, preferences = ?, default_price_cents = ?,
+       default_duration_minutes = ?, updated_at = ?
      WHERE id = ?`,
   ).run(
     fields.name,
@@ -112,7 +143,9 @@ export function updateClient(db: DB, id: number, input: Record<string, unknown>)
     fields.phone,
     fields.address,
     fields.notes,
+    fields.preferences,
     fields.defaultPriceCents,
+    fields.defaultDurationMinutes,
     new Date().toISOString(),
     id,
   );

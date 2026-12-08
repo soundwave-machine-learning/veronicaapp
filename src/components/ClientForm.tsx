@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import type { Client, ClientInput } from '../../shared/types';
+import { formatDuration } from '../../shared/dates';
 import { checkName, checkPhone, checkPrice, priceInputValue } from '../../shared/validation';
 import { api, ApiError, errorMessage } from '../api';
-import { useChange } from '../hooks';
+import { useChange, useSettings } from '../hooks';
+import { DURATION_CHOICES } from './AppointmentForm';
 import { Dialog } from './Dialog';
 import { Field, FormError } from './Field';
 import { useToast } from './Toast';
@@ -15,21 +17,37 @@ interface ClientFormDialogProps {
 
 type Errors = Partial<Record<keyof ClientInput, string>>;
 
+interface FormValues {
+  name: string;
+  phone: string;
+  address: string;
+  notes: string;
+  preferences: string;
+  defaultPrice: string;
+  /** '' = not set (use the business default). */
+  defaultDurationMinutes: string;
+}
+
 /** Add a client or edit their details. Only the name is required. */
 export function ClientFormDialog({ client, onClose, onSaved }: ClientFormDialogProps) {
   const toast = useToast();
-  const [values, setValues] = useState<ClientInput>({
+  const { data: settings } = useSettings();
+  const [values, setValues] = useState<FormValues>({
     name: client?.name ?? '',
     phone: client?.phone ?? '',
     address: client?.address ?? '',
     notes: client?.notes ?? '',
+    preferences: client?.preferences ?? '',
     defaultPrice: priceInputValue(client?.defaultPriceCents),
+    defaultDurationMinutes: client?.defaultDurationMinutes ? String(client.defaultDurationMinutes) : '',
   });
+  const savedLength = client?.defaultDurationMinutes ?? null;
+  const lengthChoices = savedLength && !DURATION_CHOICES.includes(savedLength) ? [...DURATION_CHOICES, savedLength].sort((a, b) => a - b) : DURATION_CHOICES;
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const save = useChange((input: ClientInput) => (client ? api.updateClient(client.id, input) : api.createClient(input)));
 
-  const set = (field: keyof ClientInput) => (value: string) => {
+  const set = (field: keyof FormValues) => (value: string) => {
     setValues((v) => ({ ...v, [field]: value }));
     setErrors((e) => ({ ...e, [field]: undefined }));
   };
@@ -52,7 +70,11 @@ export function ClientFormDialog({ client, onClose, onSaved }: ClientFormDialogP
     const firstBad = (['name', 'phone', 'defaultPrice'] as const).find((field) => found[field]);
     if (firstBad) return focus(firstBad);
 
-    save.mutate(values, {
+    const input: ClientInput = {
+      ...values,
+      defaultDurationMinutes: values.defaultDurationMinutes ? Number(values.defaultDurationMinutes) : null,
+    };
+    save.mutate(input, {
       onSuccess: (saved) => {
         toast.success(client ? `Saved changes for ${saved.name}.` : `${saved.name} added to your clients.`);
         onSaved?.(saved);
@@ -127,7 +149,54 @@ export function ClientFormDialog({ client, onClose, onSaved }: ClientFormDialogP
             </div>
           )}
         </Field>
-        <Field label="Notes" optional error={errors.notes} hint="Gate codes, pets, special requests…">
+        <Field
+          label="Usual length"
+          optional
+          error={errors.defaultDurationMinutes}
+          hint="Used for new cleanings for this client. Cleanings already booked keep their length."
+        >
+          {(props) => (
+            <select
+              {...props}
+              data-field="client-defaultDurationMinutes"
+              className="input"
+              value={values.defaultDurationMinutes}
+              onChange={(event) => set('defaultDurationMinutes')(event.target.value)}
+            >
+              <option value="">
+                {settings ? `Business default (${formatDuration(settings.defaultDurationMinutes)})` : 'Business default'}
+              </option>
+              {lengthChoices.map((minutes) => (
+                <option key={minutes} value={String(minutes)}>
+                  {formatDuration(minutes)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field
+          label="Cleaning preferences"
+          optional
+          error={errors.preferences}
+          hint="How they like it done: products, rooms, what matters most."
+        >
+          {(props) => (
+            <textarea
+              {...props}
+              data-field="client-preferences"
+              className="input"
+              rows={3}
+              value={values.preferences}
+              onChange={(event) => set('preferences')(event.target.value)}
+            />
+          )}
+        </Field>
+        <Field
+          label="Client notes"
+          optional
+          error={errors.notes}
+          hint="Private: gate codes, keys, alarm, pets. Shown only to you, never in text messages."
+        >
           {(props) => (
             <textarea
               {...props}

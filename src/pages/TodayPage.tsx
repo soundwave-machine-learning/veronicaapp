@@ -159,6 +159,15 @@ function NextCleaningCard({ appointment }: { appointment: Appointment }) {
         </p>
       )}
       {appointment.client.notes && <ClientNotes notes={appointment.client.notes} />}
+      {appointment.client.preferences && (
+        <p className="next-notes next-preferences">
+          <Icon name="note" />{' '}
+          <span>
+            <strong className="next-notes-label">Preferences: </strong>
+            {appointment.client.preferences}
+          </span>
+        </p>
+      )}
       {appointment.notes && (
         <p className="next-notes">
           <Icon name="note" />{' '}

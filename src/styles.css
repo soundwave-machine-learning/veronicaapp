@@ -1072,8 +1072,16 @@ a.simple-row:hover {
   color: var(--text-muted);
 }
 
-.client-notes-full {
+.client-notes-full,
+.client-preferences-full {
   overflow-wrap: anywhere;
+}
+
+/* Quick Add: which of the client's usual values will be used (Sprint-02). */
+.client-link-hint.is-defaults {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
 }
 
 .next-details-link {

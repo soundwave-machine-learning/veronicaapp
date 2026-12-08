@@ -116,6 +116,13 @@ export function checkDuration(value: unknown): Result<number> {
   return ok(minutes);
 }
 
+/** Optional usual length for a client: empty means "not set" (the business default is used). */
+export function checkOptionalDuration(value: unknown): Result<number | null> {
+  if (value === null || value === undefined || value === '') return ok(null);
+  const result = checkDuration(value);
+  return result.ok ? ok(result.value) : fail(result.error);
+}
+
 export function checkTemplate(value: unknown, label: string): Result<string> {
   const template = text(value).trim();
   if (!template) return fail(`Please enter the ${label}.`);

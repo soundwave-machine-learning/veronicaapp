@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { formatDuration } from '../../shared/dates';
 import { formatPrice } from '../../shared/validation';
 import { api, errorMessage } from '../api';
 import { AppointmentList } from '../components/AppointmentList';
@@ -112,7 +113,21 @@ export function ClientProfilePage() {
               <dd>{data.defaultPriceCents !== null ? formatPrice(data.defaultPriceCents) : <span className="muted">Not set</span>}</dd>
             </div>
             <div>
-              <dt>Notes</dt>
+              <dt>Usual length</dt>
+              <dd>
+                {data.defaultDurationMinutes !== null ? (
+                  formatDuration(data.defaultDurationMinutes)
+                ) : (
+                  <span className="muted">Business default</span>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Cleaning preferences</dt>
+              <dd className="pre-line">{data.preferences ?? <span className="muted">None saved</span>}</dd>
+            </div>
+            <div>
+              <dt>Client notes</dt>
               <dd className="pre-line">{data.notes ?? <span className="muted">No notes</span>}</dd>
             </div>
           </dl>

@@ -204,6 +204,12 @@ function AppointmentDetails({ appointment }: { appointment: Appointment }) {
                 </dd>
               </div>
               <div>
+                <dt>Cleaning preferences</dt>
+                <dd className="pre-line client-preferences-full">
+                  {appointment.client.preferences ?? <span className="muted">None saved</span>}
+                </dd>
+              </div>
+              <div>
                 <dt>Notes for this cleaning</dt>
                 <dd className="pre-line">{appointment.notes ?? <span className="muted">No notes</span>}</dd>
               </div>

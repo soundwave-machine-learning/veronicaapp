@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Client, ConflictInfo, NewAppointmentInput } from '../../shared/types';
-import { addDays, formatDateFriendly, formatTime, timeOptions } from '../../shared/dates';
+import { addDays, formatDateFriendly, formatDuration, formatTime, timeOptions } from '../../shared/dates';
 import { REPEAT_LABELS, REPEAT_OPTIONS, type Repeat } from '../../shared/recurrence';
 import { nameKey } from '../../shared/clients';
-import { checkDate, checkName, checkPhone, checkPrice, checkTime, priceInputValue } from '../../shared/validation';
+import { checkDate, checkName, checkPhone, checkPrice, checkTime, formatPrice, priceInputValue } from '../../shared/validation';
 import { api, ApiError, errorMessage, newRequestId } from '../api';
-import { useChange, useClients, useToday } from '../hooks';
+import { useChange, useClients, useSettings, useToday } from '../hooks';
+import { DURATION_CHOICES } from './AppointmentForm';
 import { ConflictNotice } from './ConflictNotice';
 import { Dialog } from './Dialog';
 import { Field, FormError } from './Field';
@@ -45,15 +46,19 @@ export function QuickAddProvider({ children }: { children: ReactNode }) {
   );
 }
 
-type Errors = Partial<Record<'clientName' | 'date' | 'time' | 'phone' | 'price' | 'address' | 'notes' | 'repeat', string>>;
+type Errors = Partial<
+  Record<'clientName' | 'date' | 'time' | 'phone' | 'price' | 'durationMinutes' | 'address' | 'notes' | 'repeat', string>
+>;
 
-const FIELD_ORDER: (keyof Errors)[] = ['clientName', 'date', 'time', 'address', 'phone', 'price', 'notes', 'repeat'];
+const FIELD_ORDER: (keyof Errors)[] = ['clientName', 'date', 'time', 'address', 'phone', 'price', 'durationMinutes', 'notes', 'repeat'];
+const MORE_FIELDS: (keyof Errors)[] = ['address', 'phone', 'price', 'durationMinutes', 'notes', 'repeat'];
 
 function QuickAddForm({ options, onDone }: { options: QuickAddOptions; onDone: () => void }) {
   const today = useToday();
   const toast = useToast();
   const navigate = useNavigate();
   const { data: clients = [] } = useClients();
+  const { data: settings } = useSettings();
 
   const [clientName, setClientName] = useState(options.client?.name ?? '');
   const [chosen, setChosen] = useState<Pick<Client, 'id' | 'name'> | null>(options.client ?? null);
@@ -64,6 +69,8 @@ function QuickAddForm({ options, onDone }: { options: QuickAddOptions; onDone: (
   const [phone, setPhone] = useState('');
   const [price, setPrice] = useState('');
   const [notes, setNotes] = useState('');
+  // null = not chosen: the client's usual length (or the business default) is used.
+  const [duration, setDuration] = useState<number | null>(null);
   const [repeat, setRepeat] = useState<Repeat>('none');
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -93,13 +100,31 @@ function QuickAddForm({ options, onDone }: { options: QuickAddOptions; onDone: (
     }
   };
 
+  // The length this cleaning will get if the owner doesn't pick one (the server applies the same rule).
+  const defaultDuration = linkedClient?.defaultDurationMinutes ?? settings?.defaultDurationMinutes ?? null;
+  const shownDuration = duration ?? defaultDuration;
+  const durationChoices =
+    shownDuration && !DURATION_CHOICES.includes(shownDuration)
+      ? [...DURATION_CHOICES, shownDuration].sort((a, b) => a - b)
+      : DURATION_CHOICES;
+  const usualParts: string[] = [];
+  // Only mention a default while it is actually the value being used (what was typed wins).
+  const typedPrice = checkPrice(price);
+  const usingUsualPrice = !price.trim() || (typedPrice.ok && typedPrice.value === linkedClient?.defaultPriceCents);
+  if (linkedClient?.defaultPriceCents != null && usingUsualPrice) {
+    usualParts.push(`price (${formatPrice(linkedClient.defaultPriceCents)})`);
+  }
+  if (linkedClient?.defaultDurationMinutes != null && (duration === null || duration === linkedClient.defaultDurationMinutes)) {
+    usualParts.push(`length (${formatDuration(linkedClient.defaultDurationMinutes)})`);
+  }
+
   const times = useMemo(() => {
     const list = timeOptions();
     return time && !list.includes(time) ? [...list, time].sort() : list;
   }, [time]);
 
   const focusField = (field: keyof Errors) => {
-    if (['address', 'phone', 'price', 'notes', 'repeat'].includes(field)) setMoreOpen(true);
+    if (MORE_FIELDS.includes(field)) setMoreOpen(true);
     window.setTimeout(() => document.querySelector<HTMLElement>(`[data-field="${field}"]`)?.focus(), 0);
   };
 
@@ -131,6 +156,7 @@ function QuickAddForm({ options, onDone }: { options: QuickAddOptions; onDone: (
       address,
       phone,
       price,
+      ...(duration !== null ? { durationMinutes: duration } : {}),
       notes,
       repeat,
       requestId,
@@ -184,7 +210,13 @@ function QuickAddForm({ options, onDone }: { options: QuickAddOptions; onDone: (
                   <Icon name="user" size={18} /> Existing client
                   {linkedClient.address ? ` · ${linkedClient.address}` : ''}
                 </span>
-              ) : clientName.trim() ? (
+              ) : null}
+              {linkedClient && usualParts.length > 0 && (
+                <span className="client-link-hint is-defaults">
+                  Uses {linkedClient.name}'s usual {usualParts.join(' and ')}. Change it under More options.
+                </span>
+              )}
+              {!linkedClient && clientName.trim() ? (
                 <span className="client-link-hint is-new">
                   <Icon name="plus" size={18} /> New client, or pick a name from the list.
                 </span>
@@ -261,7 +293,7 @@ function QuickAddForm({ options, onDone }: { options: QuickAddOptions; onDone: (
           {moreOpen ? '−' : '+'}
         </span>
         More options
-        <span className="more-toggle-note">address, phone, price, notes, repeat</span>
+        <span className="more-toggle-note">address, phone, price, length, notes, repeat</span>
       </button>
 
       <div id="quick-add-more" className="more-options" hidden={!moreOpen}>
@@ -317,6 +349,36 @@ function QuickAddForm({ options, onDone }: { options: QuickAddOptions; onDone: (
             )}
           </Field>
         </div>
+        <Field
+          label="How long"
+          optional
+          error={errors.durationMinutes}
+          hint={
+            linkedClient?.defaultDurationMinutes != null
+              ? `${linkedClient.name}'s usual length is ${formatDuration(linkedClient.defaultDurationMinutes)}.`
+              : undefined
+          }
+        >
+          {(props) => (
+            <select
+              {...props}
+              data-field="durationMinutes"
+              className="input"
+              value={shownDuration ?? ''}
+              onChange={(event) => {
+                setDuration(Number(event.target.value));
+                setConflict(null);
+              }}
+            >
+              {shownDuration === null && <option value="">Usual length</option>}
+              {durationChoices.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {formatDuration(minutes)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
         <Field label="Notes" optional error={errors.notes}>
           {(props) => (
             <textarea

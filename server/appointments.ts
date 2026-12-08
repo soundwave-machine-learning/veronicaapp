@@ -63,6 +63,7 @@ interface AppointmentRow {
   client_phone: string | null;
   client_address: string | null;
   client_notes: string | null;
+  client_preferences: string | null;
   client_archived_at: string | null;
   series_frequency: RepeatFrequency | null;
   series_start_date: string | null;
@@ -84,7 +85,7 @@ interface SeriesRow {
 
 const SELECT = `
   SELECT a.*, c.name AS client_name, c.phone AS client_phone, c.address AS client_address,
-         c.notes AS client_notes, c.archived_at AS client_archived_at, s.frequency AS series_frequency,
+         c.notes AS client_notes, c.preferences AS client_preferences, c.archived_at AS client_archived_at, s.frequency AS series_frequency,
          s.start_date AS series_start_date, s.ends_on AS series_ends_on
   FROM appointments a
   JOIN clients c ON c.id = a.client_id
@@ -116,6 +117,7 @@ function rowToAppointment(row: AppointmentRow): Appointment {
       // The client's own notes (gate codes, pets, instructions), read from the client record,
       // never copied onto the appointment. Only returned to signed-in users, like everything here.
       notes: row.client_notes,
+      preferences: row.client_preferences,
       archivedAt: row.client_archived_at,
     },
     series:
@@ -293,6 +295,10 @@ export function createAppointment(db: DB, input: Record<string, unknown>): Creat
   const address = need(checkAddress(input.address), 'address');
   const price = need(checkPrice(input.price), 'price');
   const notes = need(checkNotes(input.notes), 'notes');
+  const requestedDuration =
+    input.durationMinutes === undefined || input.durationMinutes === null || input.durationMinutes === ''
+      ? null
+      : need(checkDuration(input.durationMinutes), 'durationMinutes');
   const repeat = input.repeat === undefined || input.repeat === null || input.repeat === '' ? 'none' : input.repeat;
   if (!isRepeat(repeat)) throw new UserError('Please choose how often this cleaning repeats.', 400, 'repeat');
   const requestId = readRequestId(input.requestId);
@@ -322,8 +328,10 @@ export function createAppointment(db: DB, input: Record<string, unknown>): Creat
   }
   client ??= findClientByName(db, name);
 
+  // What was typed wins; otherwise the client's usual length/price; otherwise the business default length.
+  // A missing price stays missing (never 0).
   const settings = getSettings(db);
-  const duration = settings.defaultDurationMinutes;
+  const duration = requestedDuration ?? client?.defaultDurationMinutes ?? settings.defaultDurationMinutes;
   const priceCents = price ?? client?.defaultPriceCents ?? null;
 
   const through = addDays(serverToday(), SERIES_HORIZON_DAYS);
@@ -342,7 +350,15 @@ export function createAppointment(db: DB, input: Record<string, unknown>): Creat
   db.transaction(() => {
     const stamp = now();
     if (!client) {
-      client = insertClient(db, { name, phone, address, notes: null, defaultPriceCents: price });
+      client = insertClient(db, {
+        name,
+        phone,
+        address,
+        notes: null,
+        preferences: null,
+        defaultPriceCents: price,
+        defaultDurationMinutes: null,
+      });
       clientCreated = true;
     } else {
       // Extra details typed in the quick-add form are saved on the client record.
